@@ -8499,10 +8499,10 @@ function EtfExplorer({ onBack, user, savedEtfs: initialSavedEtfs, onLogin, onSwi
         </div>
 
         {/* Summary bar */}
-        <EtfSummaryBar etfMeta={etfMeta} nodes={nodes} fetchErrors={fetchErrors}/>
+        {activeTab !== "historic" && <EtfSummaryBar etfMeta={etfMeta} nodes={nodes} fetchErrors={fetchErrors}/>}
 
         {/* Period toolbar — shown for TreeMap and BarChart tabs */}
-        {activeTab !== "transactions" && (
+        {!["transactions","historic"].includes(activeTab) && (
           <div style={{ padding:"0 16px 0 22px", display:"flex", alignItems:"center", gap:8,
             borderBottom:`1px solid ${THEME.border}`, height:46,
             background:THEME.surface, flexShrink:0 }}>
@@ -8533,7 +8533,11 @@ function EtfExplorer({ onBack, user, savedEtfs: initialSavedEtfs, onLogin, onSwi
 
         {/* Content */}
         <div style={{ flex:1, overflow:"hidden", minHeight:0 }}>
-          {loadingHoldings ? (
+          {activeTab==="historic" ? (
+            <div style={{ height:"100%", overflow:"auto", display:"flex", flexDirection:"column" }}>
+              <HistoricCoursesView currency={currency}/>
+            </div>
+          ) : loadingHoldings ? (
             <div style={{ display:"flex", alignItems:"center",
               justifyContent:"center", height:"100%",
               flexDirection:"column", gap:12 }}>
