@@ -4740,7 +4740,8 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
   const groupedData = useMemo(() => {
     const map = {};
     for (const tx of allTxFlat) {
-      const key    = `${tx.symbol}||${tx.name ?? ""}`;
+      // By symbol only: imported sells often spell the name differently ("NVIDIACorp.")
+      const key    = tx.symbol;
       const isSell = tx.type === "SELL";
       if (map[key]) {
         const g = map[key];
@@ -4769,7 +4770,11 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
       }
     }
     return Object.values(map).map(g => {
-      const netQty         = g._buyQty - g._sellQty;
+      const netQty         = Math.round((g._buyQty - g._sellQty) * 1e6) / 1e6;
+      const name           = (g._txs.find(t => t.type === "BUY") ?? g).name;
+      // Closed (or oversold) position: keep it listed with its sale date, but no value or G/L
+      if (netQty <= 0.0001) return { ...g, name, type:"SELL", quantity: netQty, _closed:true,
+        _cost:0, _curValue:null, _glAbs:null, _glPct:null, _prdAbs:null, _prdPct:null, _avgBuyPriceUSD:null };
       const avgBuyPriceUSD = g._buyQty > 0 ? g._buyCost / g._buyQty : null;
       // Cost basis of remaining shares only
       const _cost          = avgBuyPriceUSD != null ? avgBuyPriceUSD * netQty : 0;
@@ -4780,8 +4785,8 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
       const _refVal        = _curValue != null && g._prdAbs != null ? _curValue - g._prdAbs : null;
       const _prdPct        = g._prdAbs != null && _refVal != null && _refVal > 0
                              ? (g._prdAbs / _refVal) * 100 : null;
-      return { ...g, quantity: netQty, _cost, _curValue, _glAbs, _glPct, _prdPct, _avgBuyPriceUSD: avgBuyPriceUSD };
-    }).filter(g => g.quantity > 0.0001); // hide fully-closed positions
+      return { ...g, name, quantity: netQty, _cost, _curValue, _glAbs, _glPct, _prdPct, _avgBuyPriceUSD: avgBuyPriceUSD };
+    });
   }, [allTxFlat]);
 
   const sorted = useMemo(() => {
@@ -4938,7 +4943,7 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
         borderBottom:`1px solid ${THEME.border2}`, flexShrink:0,
       }}>
         {[
-          [groupingMode ? "Positions" : "Transactions", groupingMode ? groupedData.length : allTxFlat.length, null, null],
+          [groupingMode ? "Positions" : "Transactions", groupingMode ? groupedData.filter(g => !g._closed).length : allTxFlat.length, null, null],
           ["Total Cost",    `${cSym}${((totalCost*rate)/1000).toFixed(1)}K`, null, "Total cost basis across all positions at purchase-date FX rates."],
           ["Current Value", `${cSym}${((totalValue*rate)/1000).toFixed(1)}K`, null, "Current market value of all positions."],
           ["Total G/L",     `${totalGL>=0?"+":"−"}${cSym}${(Math.abs(totalGL*rate)/1000).toFixed(1)}K (${totalCost>0?((totalGL/totalCost)*100).toFixed(1):0}%)`, totalGL>=0?THEME.green:THEME.red, "Net unrealised Gain / Loss: current value minus total cost basis. Does not account for taxes or transaction fees."],
@@ -5237,7 +5242,8 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
                   >
                     {orderedCols.map(col => (
                       <td key={col.key} style={tdStyle(col)}>
-                        {renderGroupCell(col)}
+                        {/* Dim the content, not the row: pinned cells must stay opaque */}
+                        {grp._closed ? <div style={{ opacity:0.55 }}>{renderGroupCell(col)}</div> : renderGroupCell(col)}
                       </td>
                     ))}
                   </tr>
