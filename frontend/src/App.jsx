@@ -471,6 +471,7 @@ const plansApi = {
   create: (pid, data)    => apiFetch(`/portfolios/${pid}/plans`,  { method:"POST",   body: JSON.stringify(data) }),
   update: (planId, data) => apiFetch(`/plans/${planId}`,          { method:"PUT",    body: JSON.stringify(data) }),
   delete: (planId)       => apiFetch(`/plans/${planId}`,          { method:"DELETE" }),
+  reprice:(planId)       => apiFetch(`/plans/${planId}/reprice`,  { method:"POST" }),
 };
 const quotesApi = {
   batch: (symbols, source, apiKey, force=false) => apiFetch("/quotes/batch", {
@@ -480,6 +481,7 @@ const quotesApi = {
   raw: (symbol, refresh=false, range="2y", interval="1d") =>
     apiFetch(`/quotes/yahoo/${symbol}${refresh?"?refresh=1":""}${range!=="2y"?`${refresh?"&":"?"}range=${range}`:""}${interval!=="1d"?`&interval=${interval}`:""}`),
   lookup:       (symbol, date)         => apiFetch(`/quotes/lookup/${symbol}/${date}`),
+  pricesOnDates:(symbol, currency, dates) => apiFetch("/quotes/prices-on-dates", { method:"POST", body: JSON.stringify({ symbol, currency, dates }) }),
   historyMulti:        (symbols, range="2y") => apiFetch("/quotes/history-multi",         { method:"POST", body: JSON.stringify({ symbols, range }) }),
   historyMultiIntraday:(symbols)            => apiFetch("/quotes/history-multi-intraday", { method:"POST", body: JSON.stringify({ symbols }) }),
   dividendsMulti: (symbols, range="2y") => apiFetch("/quotes/dividends-multi", { method:"POST", body: JSON.stringify({ symbols, range }) }),
@@ -4299,10 +4301,9 @@ function EditPlanModal({ plan, portfolios, rates, onClose, onAdd, onUpdatePlan }
           try { const hist = await fxApi.historical(newPastDates[0], currency, "USD"); price_usd = priceN * (hist?.rate ?? (1/(rates[currency]??1))); }
           catch { price_usd = priceN / (rates[currency]??1); }
         }
-        const qtyN = budgetN / priceN;
-        for (const d of newPastDates) {
-          await onAdd(plan.portfolio_id, { symbol:plan.symbol, name:plan.name||plan.symbol, quantity:qtyN, price:priceN, price_usd, date:d, type:"BUY", currency });
-        }
+        await bookPlanDates(onAdd, plan.portfolio_id,
+          { symbol:plan.symbol, name:plan.name||plan.symbol, type:"BUY", currency },
+          newPastDates, budgetN, { price:priceN, price_usd });
       }
       // Update plan in DB
       const newLastBooked = newPastDates.length > 0
@@ -4480,8 +4481,10 @@ function EditPlanModal({ plan, portfolios, rates, onClose, onAdd, onUpdatePlan }
 }
 
 // ── SavingsPlansSection ───────────────────────────────────────────────────────
-function SavingsPlansSection({ plans, portfolios, rates, onEdit, onDelete }) {
+function SavingsPlansSection({ plans, portfolios, rates, onEdit, onDelete, onReprice }) {
+  const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
+  const [repricing, setRepricing] = useState(false);
   const todayStr = useMemo(() => new Date().toISOString().slice(0,10), []);
 
   if (!plans || plans.length === 0) return null;
@@ -4516,7 +4519,15 @@ function SavingsPlansSection({ plans, portfolios, rates, onEdit, onDelete }) {
         <span style={{ fontSize:10, color:THEME.text3, fontFamily:THEME.mono }}>
           {plans.length} aktiv
         </span>
-        <span style={{ marginLeft:"auto", fontSize:11, color:THEME.text3 }}>
+        {onReprice && (
+          <button title={t("savingsPlan.repriceHint")} disabled={repricing}
+            onClick={async e => { e.stopPropagation(); setRepricing(true); try { await onReprice(plans); } finally { setRepricing(false); } }}
+            style={{ marginLeft:"auto", padding:"3px 8px", borderRadius:2, border:`1px solid ${THEME.border}`,
+              background:"transparent", color:THEME.accent, cursor:repricing ? "wait" : "pointer", fontSize:10, fontWeight:700 }}>
+            {repricing ? t("savingsPlan.repricing") : t("savingsPlan.reprice")}
+          </button>
+        )}
+        <span style={{ marginLeft: onReprice ? 0 : "auto", fontSize:11, color:THEME.text3 }}>
           {collapsed ? "▶" : "▼"}
         </span>
       </div>
@@ -5487,6 +5498,16 @@ function generatePeriodDates(startDate, endDate, periodicity) {
   return dates;
 }
 
+// Books one transaction per plan date at that date's close (budget / close units), with that
+// date's FX rate for price_usd. `fallback` ({ price, price_usd }) only fills dates without a close.
+async function bookPlanDates(onAdd, portfolioId, tx, dates, budget, fallback) {
+  const { prices } = await quotesApi.pricesOnDates(tx.symbol, tx.currency, dates);
+  for (const d of dates) {
+    const p = prices?.[d]?.price > 0 ? prices[d] : fallback;
+    await onAdd(portfolioId, { ...tx, quantity: budget / p.price, price: p.price, price_usd: p.price_usd, date: d });
+  }
+}
+
 function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, initialTx, editMode, onSavePlan, userId }) {
   const { t } = useTranslation();
   const [portfolioId, setPortfolioId] = useState(initialTx?.portfolio_id ?? defaultPortfolioId ?? portfolios[0]?.id);
@@ -5626,16 +5647,15 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
       if (pastRecurDates.length === 0) { setError(t("savingsPlan.noPastDates")); return; }
       setBusy(true);
       try {
-        // Use start-date FX rate for all transactions (one API call instead of N)
+        // Fallback only — each date is booked at its own close and FX rate
         let price_usd = priceN;
         if (currency !== "USD") {
           try { const hist = await fxApi.historical(date, currency, "USD"); price_usd = priceN * (hist?.rate ?? (1/(rates[currency]??1))); }
           catch { price_usd = priceN / (rates[currency]??1); }
         }
-        const qtyN = budgetN / priceN;
-        for (const d of pastRecurDates) {
-          await onAdd(portfolioId, { symbol:sym, name:name||sym, isin:isin||null, quantity:qtyN, price:priceN, price_usd, date:d, type, currency });
-        }
+        await bookPlanDates(onAdd, portfolioId,
+          { symbol:sym, name:name||sym, isin:isin||null, type, currency },
+          pastRecurDates, budgetN, { price:priceN, price_usd });
         // Persist the savings plan (rule) if we have a callback
         if (onSavePlan) {
           const lastBooked = pastRecurDates.length > 0 ? pastRecurDates[pastRecurDates.length - 1] : null;
@@ -9208,6 +9228,17 @@ export default function App() {
     }));
   }, []);
 
+  const handleRepricePlans = useCallback(async (plans) => {
+    if (!confirm(t("savingsPlan.repriceConfirm"))) return;
+    let fixed = 0, failed = 0, errors = 0;
+    for (const p of plans) {
+      try { const r = await plansApi.reprice(p.id); fixed += r.fixed; failed += r.failed; }
+      catch { errors++; }
+    }
+    await reloadTransactions();
+    alert(t("savingsPlan.repriceDone", { fixed, failed: failed + errors }));
+  }, [reloadTransactions, t]);
+
   const handleRenamePortfolio = useCallback(async (pid, name) => {
     await userApi.renamePortfolio(pid, name);
     setPortfolios(prev => prev.map(p => p.id === pid ? { ...p, name } : p));
@@ -9637,7 +9668,8 @@ export default function App() {
                         portfolios={activePortfolios}
                         rates={rates}
                         onEdit={plan => setEditPlan(plan)}
-                        onDelete={handleDeletePlan}/>
+                        onDelete={handleDeletePlan}
+                        onReprice={handleRepricePlans}/>
                     </div>
                   );
                 })()}

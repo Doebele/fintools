@@ -43,7 +43,12 @@
     "saving": "Speichern…",
     "noPastDates": "Keine vergangenen Kauftermine — Start Date in der Vergangenheit setzen",
     "preview": "Sparplan-Vorschau",
-    "datesTotal": "Termine gesamt"
+    "datesTotal": "Termine gesamt",
+    "reprice": "Kurse neu berechnen",
+    "repricing": "Berechne…",
+    "repriceHint": "Bewertet die gebuchten Sparplan-Käufe mit dem Schlusskurs am jeweiligen Ausführungstag neu. Der investierte Betrag bleibt gleich.",
+    "repriceConfirm": "Alle gebuchten Käufe dieser Sparpläne mit dem Schlusskurs am jeweiligen Ausführungstag neu bewerten? Kurs und Stückzahl ändern sich, der investierte Betrag bleibt gleich.",
+    "repriceDone": "Neu bewertet: {{fixed}} Käufe. Ohne Kurs: {{failed}}."
   },
   "periodicity": {
     "daily": "Täglich",

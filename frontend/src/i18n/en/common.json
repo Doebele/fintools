@@ -43,7 +43,12 @@
     "saving": "Saving…",
     "noPastDates": "No past purchase dates — set Start Date in the past",
     "preview": "Savings Plan Preview",
-    "datesTotal": "dates total"
+    "datesTotal": "dates total",
+    "reprice": "Recalculate prices",
+    "repricing": "Recalculating…",
+    "repriceHint": "Re-prices booked savings-plan purchases at the close of each execution date. The invested amount stays the same.",
+    "repriceConfirm": "Re-price all booked purchases of these savings plans at the close of each execution date? Price and quantity change, the invested amount stays the same.",
+    "repriceDone": "Re-priced: {{fixed}} purchases. Without a price: {{failed}}."
   },
   "periodicity": {
     "daily": "Daily",
