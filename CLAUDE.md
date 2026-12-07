@@ -137,14 +137,27 @@ Usage: `const { t } = useTranslation(); t("section.key")`. All user-visible stri
 
 CSS custom properties on `:root` / `[data-theme="dark"]` / `[data-theme="light"]`, injected by `useGlobalStyles()`. Theme toggled by setting `document.body.setAttribute("data-theme", ...)` and stored in `localStorage` key `pp-theme`. The `THEME` object holds only `var(--*)` references — changing the `data-theme` attribute is the only required action to switch themes.
 
-Light theme uses Application-Pal surface colours; chart/semantic colours (green/red/yellow/accent) are identical in both themes.
+Both themes use the Pal palette (dark stays the default); green/red/yellow keep their own light/dark values. Fonts (Fira Sans, Fira Code, Instrument Serif) are self-hosted from `frontend/public/fonts` — no Google Fonts request.
 
 #### CSS design system — official UI patterns
 
-Two classes defined in `useGlobalStyles()` must be used consistently across the entire app:
+The UI follows the **Pal design system** (source: Trade-Pal; Figma file "Fintools", page "Design System", variables carry these CSS names as code syntax). Migration plan and status: `docs/design-migration-inventur.md`. Rules: no radius on surfaces (max 2px), radius 12 + `--shadow-modal` only for overlays (popover, user popup, dialog, tooltip); tiles meet edge to edge with 1px hairlines instead of card shadows; **active state = `--fg-1`** (fill or line), blue `--accent` only for selection, links and focus; green/red only for gain/loss; numbers in `--font-mono`.
 
-- **`rail-density-row` + `rail-density-btn[.active]`** — Segmented control for 2–4 equal-width toggle options (e.g. Export/Import, Portfolio/ETF switcher, Compact/Relaxed, DE/EN, Light/Dark). Do **not** use custom inline styles for new toggles.
-- **`app-nav-tab[.active]`** — Navigation tab for horizontal tab bars (top nav bar, ETF inner nav). Transparent background, accent colour on active.
+Classes defined in `useGlobalStyles()` must be used consistently across the entire app:
+
+- **`rail-density-row` + `rail-density-btn[.active]`** — Segmented control for 2–4 equal-width toggle options (e.g. Export/Import, Portfolio/ETF switcher, Compact/Relaxed, DE/EN, Light/Dark). Segments overlap by -1px; active = filled `--fg-1`. Do **not** use custom inline styles for new toggles.
+- **`app-nav-tab[.active]`** — Navigation tab for horizontal tab bars (top nav bar, ETF inner nav). Transparent background; active = `--fg-1` text plus 2px underline.
+- **`rail-btn[.active]`** — Rail entry; active = `--surface-2` plus a 2px `--fg-1` bar on the left (`inset` box-shadow).
+- **`btn[.primary|.danger]`** inside **`btn-row`** — Buttons without radius; primary = filled `--fg-1`.
+- **`overlay-card`** — Surface for every overlay (tooltip bubble, user popup); **`menu-row[.danger]`** — rows inside it.
+- **`rail-hint`** — One-line inverted hint next to the collapsed rail (`SidebarTip`, `RailBtn`).
+- **`label`** (9px caps micro label), **`num`** (mono, tabular figures), **`avatar`**.
+- **`Modal`** (`title`, `onClose`, `width`, `footer`, `zIndex`) is the only dialog shell: `dialog-backdrop` (`--overlay`, no blur) + `overlay-card dialog` with `dialog-head` (lowercase thin title, close icon), `dialog-body`, optional `dialog-foot`. Confirmations (`DeleteConfirmOverlay`, `DeleteEtfModal`) use it too; don't build new backdrops.
+- **`FLabel` / `FInput` / `FSelect`** render `field-label` / `field` (radius 2, focus border `--fg-1`).
+
+#### Icons
+
+All icons come from **Iconoir** (`iconoir-react`) through `frontend/src/icons.jsx`, which re-exports them under the names the code already uses and accepts `size` / `color` / `strokeWidth` (default 1.5). Import icons only from `./icons.jsx`; to add one, add a line there. Do not reintroduce `lucide-react` or mix icon sets.
 
 Key CSS custom properties for table row backgrounds (always opaque — required so sticky/pinned cells don't bleed through during horizontal scroll):
 
@@ -172,6 +185,12 @@ All portal-rendered tooltips go through `_tipBubble(pos, width, title, body, sid
 - `_divMem` — dividend events per symbol
 
 Both are wrapped behind `globalChartCache` and `globalDivCache` accessors, with `_chartPrefetch(sym)` / `_divPrefetch(symbols)` for batched warmup.
+
+#### Instrument detail page (`frontend/src/InstrumentDetail.jsx`)
+
+Clicking an instrument in the treemap, bar chart or holdings list (portfolio and ETF Screener) sets `detailSymbol`, which replaces the period toolbar, summary bar and content area with `InstrumentDetail`; switching a top tab, "Zurück" or Esc closes it. Layout follows Trade-Pal's detail view: Instrument Serif title, then panels on a `react-grid-layout` grid (v2 API, 12 cols, drag handle `.detail-drag`, `createScaledStrategy(1.18)` in comfort mode). Panels: price chart (buy/sell markers, Ø cost line), position, performance tiles, treemap and bar chart with the instrument highlighted (`renderTreemap` / `renderBars(sym, subView)` render-props from the caller, `highlight=` on `TreeMapView` / `BarChartView`; titled from `contextTitle`, e.g. "im SCHD"), transactions, monthly closes, dividends (upcoming + paid, received amount from holdings on each ex-date), short interest, key figures, analysts, profile, news.
+
+Data: `GET /api/instrument/:symbol` (public, like the quote routes) bundles quoteSummary modules + 5y dividend events (cached 6 h as `inst_SYM` in `quotes_cache`) and Yahoo news (`news_SYM`, 30 min). Views (layouts) apply to all instruments: four presets in `PRESETS` (user edits stored under `presets` in the same blob, "Auf Standard zurücksetzen" deletes the edit) plus own views, stored in `user_kv` key `detail_views` via `GET/PUT /api/users/:id/detail-views` (requireSelf) and mirrored in `localStorage` `pp-detail-views` (the only store when logged out).
 
 #### PerformanceView — the chart hot spot
 
