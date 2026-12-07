@@ -946,6 +946,95 @@ app.delete('/api/plans/:id', requirePlan, (req, res) => {
   res.json({ ok: true });
 });
 
+// Execution dates of a savings plan — mirrors generatePeriodDates() in App.jsx
+function planDates(startDate, endDate, periodicity) {
+  if (!startDate || !endDate) return [];
+  const [sy, sm, sd] = startDate.split('-').map(Number);
+  const [ey, em, ed] = endDate.split('-').map(Number);
+  const endMs = Date.UTC(ey, em - 1, ed);
+  const dates = [];
+  let y = sy, mo = sm - 1, d = sd;
+  for (let i = 0; i < 1000; i++) {
+    if (Date.UTC(y, mo, d) > endMs) break;
+    dates.push(`${y}-${String(mo + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+    switch (periodicity) {
+      case 'daily':         d  += 1; break;
+      case 'weekly':        d  += 7; break;
+      case 'monthly':       mo += 1; break;
+      case 'quarterly':     mo += 3; break;
+      case 'semi-annually': mo += 6; break;
+      case 'annually':      y  += 1; break;
+    }
+    const norm = new Date(Date.UTC(y, mo, d));
+    y = norm.getUTCFullYear(); mo = norm.getUTCMonth(); d = norm.getUTCDate();
+  }
+  return dates;
+}
+
+// Close of `symbol` on each date, in `currency` (+ price_usd), using that day's FX rates.
+// → { [date]: { price, price_usd, tradeDate } | { error } }
+async function pricesOnDates(symbol, currency, dates) {
+  const data   = await loadHist10y(symbol);
+  const srcCcy = data.chart?.result?.[0]?.meta?.currency ?? 'USD';
+  const out = {};
+  for (const d of dates) {
+    try {
+      const close = closeOnOrBefore(data, d);
+      const price = close.price * await fxRateOn(close.date, srcCcy, currency);
+      out[d] = { price, price_usd: price * await fxRateOn(close.date, currency, 'USD'), tradeDate: close.date };
+    } catch(e) { out[d] = { error: e.message }; }
+  }
+  return out;
+}
+
+// POST /api/quotes/prices-on-dates  { symbol, currency, dates[] } — used to book savings-plan executions
+app.post('/api/quotes/prices-on-dates', requireLogin, async (req, res) => {
+  const { symbol, currency = 'USD', dates } = req.body ?? {};
+  if (!symbol || !Array.isArray(dates) || dates.length > 1000)
+    return err(res, 400, 'symbol and dates (max 1000) are required');
+  try {
+    res.json({ prices: await pricesOnDates(String(symbol).toUpperCase(), String(currency).toUpperCase(), dates) });
+  } catch(e) {
+    log.warn('prices-on-dates error:', symbol, e.message);
+    err(res, 502, e.message);
+  }
+});
+
+// POST /api/plans/:id/reprice
+// Plan executions used to be booked with one price for every date (the start date's or the
+// confirmation day's). Re-prices each booked BUY on a plan date to that day's close, keeping
+// the invested amount (quantity × price) — so earlier budget changes survive. Idempotent.
+app.post('/api/plans/:id/reprice', requirePlan, async (req, res) => {
+  const plan  = db.prepare('SELECT * FROM savings_plans WHERE id = ?').get(req.params.id);
+  const dates = new Set(planDates(plan.start_date, plan.last_booked_date, plan.periodicity));
+  // ponytail: matches by portfolio + symbol + plan date; a manual buy of the same symbol on a plan date is re-priced too
+  const txs = db.prepare(
+    `SELECT id, quantity, price, currency, date FROM transactions
+     WHERE portfolio_id = ? AND symbol = ? AND type = 'BUY' AND date BETWEEN ? AND ?`
+  ).all(plan.portfolio_id, plan.symbol, plan.start_date, plan.last_booked_date ?? '').filter(t => dates.has(t.date));
+
+  let fixed = 0, failed = 0;
+  const upd = db.prepare('UPDATE transactions SET quantity = ?, price = ?, price_usd = ? WHERE id = ?');
+  const byCcy = {};
+  for (const tx of txs) (byCcy[(tx.currency || 'USD').toUpperCase()] ??= []).push(tx);
+  try {
+    for (const [ccy, list] of Object.entries(byCcy)) {
+      const prices = await pricesOnDates(plan.symbol, ccy, list.map(t => t.date));
+      for (const tx of list) {
+        const p = prices[tx.date];
+        if (!(p?.price > 0)) { failed++; continue; }
+        upd.run(tx.quantity * tx.price / p.price, p.price, p.price_usd, tx.id);
+        fixed++;
+      }
+    }
+  } catch(e) {
+    log.warn('plan reprice error:', plan.symbol, e.message);
+    return err(res, 502, e.message);
+  }
+  log.info(`Plan ${plan.id} (${plan.symbol}) re-priced: ${fixed} fixed, ${failed} failed`);
+  res.json({ fixed, failed });
+});
+
 // POST /api/transactions/recalculate-fx
 // Recalculates price_usd for the caller's transactions where currency != 'USD' and price_usd = price
 // (meaning it was saved without proper FX conversion).
@@ -1461,55 +1550,60 @@ app.get('/api/quotes/yahoo/:symbol', async (req, res) => {
 
 // GET /api/quotes/lookup/:symbol/:date  — historical close + company name
 // Uses 10y range to handle older purchase dates; caches the raw data for 60min
+// 10y daily history per symbol, cached 60 min — shared by the lookup and savings-plan pricing
+async function loadHist10y(symbol) {
+  const cacheKey = `${symbol}_hist10y`;
+  const cached = db.prepare(
+    `SELECT data, updated_at FROM quotes_cache
+     WHERE symbol=? AND datetime(updated_at) > datetime('now', '-60 minutes')`
+  ).get(cacheKey);
+  if (cached) return JSON.parse(cached.data);
+  const data = await dedupFetch(cacheKey, () => fetchYahoo(symbol, '10y', '1d'));
+  if (data.chart?.error) throw new Error(data.chart.error.description ?? 'Yahoo error');
+  db.prepare("INSERT OR REPLACE INTO quotes_cache (symbol, data, source, updated_at) VALUES (?, ?, 'yahoo', CURRENT_TIMESTAMP)")
+    .run(cacheKey, JSON.stringify(data));
+  return data;
+}
+
+// Close of the last trading day on or before `date` → { price, date: actual trading day }
+function closeOnOrBefore(data, date) {
+  const result = data.chart?.result?.[0];
+  if (!result) throw new Error('No data returned');
+  const timestamps = result.timestamp ?? [];
+  const closes     = result.indicators?.quote?.[0]?.close ?? [];
+  const targetTs = Math.floor(new Date(date + 'T18:00:00Z').getTime() / 1000);
+  let bestIdx = -1;
+  for (let i = timestamps.length - 1; i >= 0; i--) {
+    if (timestamps[i] <= targetTs && closes[i] != null) { bestIdx = i; break; }
+  }
+  // Fallback: first available data point (for very old dates before 10y range)
+  if (bestIdx === -1) {
+    for (let i = 0; i < timestamps.length; i++) {
+      if (closes[i] != null) { bestIdx = i; break; }
+    }
+  }
+  if (bestIdx === -1) throw new Error('No price data found for this date');
+  return { price: closes[bestIdx], date: new Date(timestamps[bestIdx] * 1000).toISOString().slice(0, 10) };
+}
+
 app.get('/api/quotes/lookup/:symbol/:date', async (req, res) => {
   const symbol = req.params.symbol.toUpperCase();
   const date   = req.params.date;
   try {
-    // Determine how far back we need: use 10y so purchases up to 10 years old work
-    const cacheKey = `${symbol}_hist10y`;
-    let data;
-    const cached = db.prepare(
-      `SELECT data, updated_at FROM quotes_cache
-       WHERE symbol=? AND datetime(updated_at) > datetime('now', '-60 minutes')`
-    ).get(cacheKey);
-    if (cached) {
-      data = JSON.parse(cached.data);
-    } else {
-      data = await fetchYahoo(symbol, '10y', '1d');
-      if (data.chart?.error) throw new Error(data.chart.error.description ?? 'Yahoo error');
-      db.prepare("INSERT OR REPLACE INTO quotes_cache (symbol, data, source, updated_at) VALUES (?, ?, 'yahoo', CURRENT_TIMESTAMP)")
-        .run(cacheKey, JSON.stringify(data));
-    }
-
-    const result = data.chart?.result?.[0];
-    if (!result) throw new Error('No data returned');
-    const meta        = result.meta ?? {};
-    const timestamps  = result.timestamp ?? [];
-    const closes      = result.indicators?.quote?.[0]?.close ?? [];
+    // 10y range so purchases up to 10 years old work
+    const data        = await loadHist10y(symbol);
+    const meta        = data.chart?.result?.[0]?.meta ?? {};
     const companyName = meta.longName ?? meta.shortName ?? symbol;
+    const close       = closeOnOrBefore(data, date);
 
-    // Find the last trading day on or before the requested date
-    const targetTs = Math.floor(new Date(date + 'T18:00:00Z').getTime() / 1000);
-    let bestIdx = -1;
-    for (let i = timestamps.length - 1; i >= 0; i--) {
-      if (timestamps[i] <= targetTs && closes[i] != null) { bestIdx = i; break; }
-    }
-    // Fallback: first available data point (for very old dates before 10y range)
-    if (bestIdx === -1) {
-      for (let i = 0; i < timestamps.length; i++) {
-        if (closes[i] != null) { bestIdx = i; break; }
-      }
-    }
-    if (bestIdx === -1) throw new Error('No price data found for this date');
-
-    const actualDate    = new Date(timestamps[bestIdx] * 1000).toISOString().slice(0, 10);
+    const actualDate    = close.date;
     const isToday       = actualDate === new Date().toISOString().slice(0, 10);
     const daysOff       = Math.round(Math.abs(new Date(actualDate) - new Date(date)) / 86400000);
     const isHistorical  = !isToday && daysOff < 5; // within a week = normal (weekends/holidays)
 
     res.json({
       symbol, companyName,
-      price:         closes[bestIdx],
+      price:         close.price,
       date:          actualDate,      // actual trading day used
       requestedDate: date,            // what the user asked for
       daysOff,                        // how many days off from requested date
@@ -1731,20 +1825,24 @@ app.post('/api/quotes/batch', async (req, res) => {
 // FX ROUTES  (unchanged from v2)
 // ════════════════════════════════════════════════════════════════════════════
 
+// Historical FX rate from→to on `date` (Frankfurter; weekends resolve to the prior business day). Cached forever.
+async function fxRateOn(date, from, to) {
+  if (from === to) return 1;
+  const cacheKey = `hist_${date}_${from}_${to}`;
+  const cached = db.prepare('SELECT rate FROM fx_cache WHERE pair=?').get(cacheKey);
+  if (cached) return cached.rate;
+  const resp = await fetch(`https://api.frankfurter.app/${date}?from=${from}&to=${to}`);
+  if (!resp.ok) throw new Error(`Frankfurter HTTP ${resp.status}`);
+  const rate = (await resp.json()).rates?.[to];
+  if (!rate) throw new Error(`No rate for ${from}→${to} on ${date}`);
+  db.prepare('INSERT OR REPLACE INTO fx_cache (pair, rate, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)').run(cacheKey, rate);
+  return rate;
+}
+
 app.get('/api/fx/historical/:date/:from/:to', async (req, res) => {
   const { date, from, to } = req.params;
   try {
-    const cacheKey = `hist_${date}_${from}_${to}`;
-    const cached = db.prepare('SELECT rate FROM fx_cache WHERE pair=?').get(cacheKey);
-    if (cached) return res.json({ rate: cached.rate, date, from, to, cached: true });
-    const url = `https://api.frankfurter.app/${date}?from=${from}&to=${to}`;
-    const resp = await fetch(url);
-    if (!resp.ok) throw new Error(`Frankfurter HTTP ${resp.status}`);
-    const data = await resp.json();
-    const rate = data.rates?.[to];
-    if (!rate) throw new Error(`No rate for ${from}→${to} on ${date}`);
-    db.prepare('INSERT OR REPLACE INTO fx_cache (pair, rate, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)').run(cacheKey, rate);
-    res.json({ rate, date, from, to });
+    res.json({ rate: await fxRateOn(date, from, to), date, from, to });
   } catch(e) {
     err(res, 502, 'FX historical fetch failed', e.message);
   }
