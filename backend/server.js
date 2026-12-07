@@ -1848,34 +1848,36 @@ app.get('/api/fx/historical/:date/:from/:to', async (req, res) => {
   }
 });
 
+// All latest USD-based rates Frankfurter (ECB) publishes, ~30 currencies. Not a fixed list:
+// a missing currency (MXN for TSMN.MX) silently fell back to 1 in the frontend, valuing pesos as dollars.
+// Spot rows are the 3-letter pairs in fx_cache; '_ALL' marks when they were last fetched together.
+const spotRates = () => {
+  const out = { USD: 1 };
+  for (const r of db.prepare("SELECT pair, rate FROM fx_cache WHERE length(pair) = 3").all()) out[r.pair] = r.rate;
+  // Yahoo quotes some exchanges in minor units: pence, agorot, cents
+  if (out.GBP) out.GBp = out.GBP * 100;
+  if (out.ILS) out.ILA = out.ILS * 100;
+  if (out.ZAR) out.ZAc = out.ZAR * 100;
+  return out;
+};
+
 app.get('/api/fx/all', async (_req, res) => {
   try {
-    const ttl = FX_TTL_MIN;
-    const pairs = ['EUR','GBP','CHF','JPY','CAD','AUD','HKD','CNY','SGD'];
-    const result = { USD: 1 };
-    const toFetch = [];
-    for (const ccy of pairs) {
-      const cached = db.prepare(`SELECT rate, updated_at FROM fx_cache WHERE pair=? AND datetime(updated_at) > datetime('now', '-${ttl} minutes')`).get(ccy);
-      if (cached) result[ccy] = cached.rate;
-      else toFetch.push(ccy);
-    }
-    if (toFetch.length) {
-      const url  = `https://api.frankfurter.app/latest?from=USD&to=${toFetch.join(',')}`;
-      const resp = await fetch(url);
+    const fresh = db.prepare(`SELECT 1 FROM fx_cache WHERE pair = '_ALL' AND datetime(updated_at) > datetime('now', '-${FX_TTL_MIN} minutes')`).get();
+    if (!fresh) {
+      const resp = await fetch('https://api.frankfurter.app/latest?from=USD');
       if (!resp.ok) throw new Error(`Frankfurter HTTP ${resp.status}`);
       const data = await resp.json();
-      for (const [k,v] of Object.entries(data.rates ?? {})) {
-        result[k] = v;
-        db.prepare('INSERT OR REPLACE INTO fx_cache (pair, rate, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)').run(k, v);
-      }
+      const put = db.prepare('INSERT OR REPLACE INTO fx_cache (pair, rate, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)');
+      db.transaction(() => {
+        for (const [k, v] of Object.entries(data.rates ?? {})) put.run(k, v);
+        put.run('_ALL', 1);
+      })();
     }
-    res.json(result);
+    res.json(spotRates());
   } catch(e) {
     log.warn('FX all error:', e.message);
-    const fallback = db.prepare('SELECT pair, rate FROM fx_cache WHERE pair IN (?,?,?,?,?,?,?,?,?)').all('EUR','GBP','CHF','JPY','CAD','AUD','HKD','CNY','SGD');
-    const fb = { USD:1 };
-    for (const r of fallback) fb[r.pair] = r.rate;
-    res.json({ ...fb, _fallback: true });
+    res.json({ ...spotRates(), _fallback: true });
   }
 });
 
