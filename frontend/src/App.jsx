@@ -17,6 +17,10 @@ import {
 import { CircleFlag } from "react-circle-flags";
 import { CorrelationMatrix, MonteCarlo, RebalancingAssistant, DividendCalendar } from "./Analytics.jsx";
 import InstrumentDetail from "./InstrumentDetail.jsx";
+import {
+  buildLedger, sumBySymbol, valueLot, priceToUSD, txAmountUSD, computeSeries, computeInstrumentSeries,
+  periodSummary, periodDates, periodStart, withLiveQuotes, checkData, PERIOD_HISTORY_RANGE,
+} from "./metrics.js";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { useTranslation, I18nextProvider } from "react-i18next";
 import i18n from "./i18n/index.js";
@@ -473,6 +477,14 @@ const plansApi = {
   delete: (planId)       => apiFetch(`/plans/${planId}`,          { method:"DELETE" }),
   reprice:(planId)       => apiFetch(`/plans/${planId}/reprice`,  { method:"POST" }),
 };
+// The multi-symbol endpoints take 40 symbols per request; larger portfolios are split up
+const postSymbols = async (path, symbols, extra = {}) => {
+  const parts = [];
+  for (let i = 0; i < symbols.length; i += 40)
+    parts.push(apiFetch(path, { method:"POST", body: JSON.stringify({ symbols: symbols.slice(i, i + 40), ...extra }) }));
+  const res = await Promise.all(parts);
+  return { results: Object.assign({}, ...res.map(r => r.results)), currencies: Object.assign({}, ...res.map(r => r.currencies)) };
+};
 const quotesApi = {
   batch: (symbols, source, apiKey, force=false) => apiFetch("/quotes/batch", {
     method: "POST",
@@ -482,9 +494,9 @@ const quotesApi = {
     apiFetch(`/quotes/yahoo/${symbol}${refresh?"?refresh=1":""}${range!=="2y"?`${refresh?"&":"?"}range=${range}`:""}${interval!=="1d"?`&interval=${interval}`:""}`),
   lookup:       (symbol, date)         => apiFetch(`/quotes/lookup/${symbol}/${date}`),
   pricesOnDates:(symbol, currency, dates) => apiFetch("/quotes/prices-on-dates", { method:"POST", body: JSON.stringify({ symbol, currency, dates }) }),
-  historyMulti:        (symbols, range="2y") => apiFetch("/quotes/history-multi",         { method:"POST", body: JSON.stringify({ symbols, range }) }),
-  historyMultiIntraday:(symbols)            => apiFetch("/quotes/history-multi-intraday", { method:"POST", body: JSON.stringify({ symbols }) }),
-  dividendsMulti: (symbols, range="2y") => apiFetch("/quotes/dividends-multi", { method:"POST", body: JSON.stringify({ symbols, range }) }),
+  historyMulti:        (symbols, range="2y") => postSymbols("/quotes/history-multi", symbols, { range }),
+  historyMultiIntraday:(symbols)            => postSymbols("/quotes/history-multi-intraday", symbols),
+  dividendsMulti: (symbols, range="2y") => postSymbols("/quotes/dividends-multi", symbols, { range }),
   historicCourse: (symbol, targetPrice, currency) => apiFetch("/quotes/historic-course", { method:"POST", body: JSON.stringify({ symbol, targetPrice, currency }) }),
   isin:           (symbol)                        => apiFetch(`/quotes/isin/${encodeURIComponent(symbol)}`),
   symbolsForIsin: (isin)                          => apiFetch(`/quotes/symbols-for-isin/${encodeURIComponent(isin)}`),
@@ -699,7 +711,15 @@ const PERIODS = [
   { key:"2Y",       label:"2Y"  },
   { key:"Max",      label:"Max" },
 ];
-// Map PERIODS keys → Yahoo Finance range strings used by history-multi / dividends-multi
+// Currency a symbol's price series is quoted in. Sold instruments have no live quote,
+// so the history response and finally the transaction itself fill in.
+const makeCurrencyOf = (quotes, currencies, txs) => {
+  const fromTx = Object.fromEntries(txs.map(tx => [tx.symbol, tx.currency]));
+  return sym => quotes[sym]?.currency ?? currencies?.[sym] ?? fromTx[sym] ?? "USD";
+};
+
+// Map PERIODS keys → Yahoo Finance range strings used by dividends-multi.
+// Prices use PERIOD_HISTORY_RANGE (metrics.js), which reaches back a little further.
 const PERIOD_TO_RANGE = {
   "Intraday": "5d",
   "1W":       "5d",
@@ -2942,8 +2962,8 @@ const TX_COLS_DEFAULT = [
   { key:"curValue",     label:"Cur. Value",    width:100, sortable:true,  tip:"Current market value of your position (quantity × current price in USD)." },
   { key:"glPct",        label:"G/L %",         width:82,  sortable:true,  tip:"Net Gain / Loss percentage: (current value − cost basis) ÷ cost basis. Unrealised — reflects what you'd make if you sold today." },
   { key:"glAbs",        label:"Net G/L",       width:96,  sortable:true,  tip:"Net Gain / Loss in your display currency: current value minus cost basis. Unrealised — no taxes or fees deducted." },
-  { key:"prdPct",       label:"Period %",      width:82,  sortable:true,  tip:"Price change % over the selected period (Intraday, 1W, 1M, 3M, 1Y, 2Y, 5Y). Calculated from the period's reference price, not your cost basis." },
-  { key:"prdAbs",       label:"Period",        width:96,  sortable:true,  tip:"Absolute gain/loss for the selected period, based on the reference price at the start of the period × your quantity." },
+  { key:"prdPct",       label:"Period %",      width:82,  sortable:true,  tip:"Return over the selected period while you held the position. Deposits and withdrawals do not count as performance." },
+  { key:"prdAbs",       label:"Period",        width:96,  sortable:true,  tip:"Gain or loss in the selected period. Shares bought during the period count from their purchase price, sold shares up to their sale price." },
   { key:"pe",           label:"P/E",           width:64,  sortable:true,  tip:"Price-to-Earnings ratio (trailing 12 months). Measures how much investors pay per dollar of earnings. High P/E can indicate growth expectations or overvaluation." },
   { key:"divYield",     label:"Div. Yield",    width:80,  sortable:true,  tip:"Annual dividend yield: total annual dividends per share ÷ current price. Shows income return as a percentage of your investment." },
   { key:"exDate",       label:"Ex-Date",       width:90,  sortable:false, tip:"Ex-Dividend Date: you must own the stock before this date to receive the next dividend payment." },
@@ -2954,7 +2974,7 @@ const TX_COLS_DEFAULT = [
 // ════════════════════════════════════════════════════════════════════════════
 // SPLIT TRANSACTION VIEW  — one table per portfolio, stacked
 // ════════════════════════════════════════════════════════════════════════════
-function SplitTransactionList({ portfolios, allTransactions, rates, quotes, onDelete, onEdit, onRefreshSymbol, onOpenSymbol, period="Intraday", divCache={}, currency="USD" }) {
+function SplitTransactionList({ portfolios, allTransactions, rates, quotes, onDelete, onEdit, onRefreshSymbol, onOpenSymbol, period="Intraday", divCache={}, currency="USD", priceHistory=null }) {
   const { t } = useTranslation();
   const active = portfolios.filter(p => (allTransactions[p.id]?.length ?? 0) > 0);
   if (!active.length) return (
@@ -2990,7 +3010,7 @@ function SplitTransactionList({ portfolios, allTransactions, rates, quotes, onDe
             rates={rates} quotes={quotes}
             onDelete={onDelete} onEdit={onEdit} onRefreshSymbol={onRefreshSymbol} onOpenSymbol={onOpenSymbol}
             period={period} divCache={divCache}
-            currency={currency}
+            currency={currency} priceHistory={priceHistory}
             compact/>
         </div>
       ))}
@@ -3060,6 +3080,7 @@ function PerformanceView({ portfolios, allTransactions, currency, rates, quotes,
   const [showDivs,    setShowDivs]    = useState(true);
   const [yMode,       setYMode]       = useState("abs"); // "abs" | "rel" | "pct"
   const [histData,        setHistData]        = useState(null);
+  const [histCcy,         setHistCcy]         = useState({});
   const [divData,         setDivData]         = useState(null);
   const [loading,         setLoading]         = useState(false);
   const [intradayHistData,setIntradayHistData] = useState(null);
@@ -3102,12 +3123,14 @@ function PerformanceView({ portfolios, allTransactions, currency, rates, quotes,
     setLoading(true);
     setHistData(null);
     setHoverIdx(null);
-    quotesApi.historyMulti(fetchSymbols, range)
-      .then(res => setHistData(res.results ?? {}))
-      .catch(() => setHistData({}))
-      .finally(() => setLoading(false));
+    let stale = false;   // a slower answer for the previous period must not win
+    quotesApi.historyMulti(fetchSymbols, PERIOD_HISTORY_RANGE[period] ?? "2y")
+      .then(res => { if (!stale) { setHistCcy(res.currencies); setHistData(res.results); } })
+      .catch(() => { if (!stale) setHistData({}); })
+      .finally(() => { if (!stale) setLoading(false); });
+    return () => { stale = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchSymbols.join(","), range]);
+  }, [fetchSymbols.join(","), period]);
 
   useEffect(() => {
     if (period !== "Intraday" || !fetchSymbols.length) { setIntradayHistData(null); return; }
@@ -3129,26 +3152,12 @@ function PerformanceView({ portfolios, allTransactions, currency, rates, quotes,
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allSymbols.join(","), range]);
 
-  // ── Price maps ─────────────────────────────────────────────────────────────
-  const priceMaps = useMemo(() => {
-    if (!histData) return {};
-    const out = {};
-    for (const [sym, series] of Object.entries(histData)) {
-      if (!series?.length) continue;
-      out[sym] = new Map(series.map(([d, p]) => [d, p]));
-    }
-    return out;
-  }, [histData]);
+  // ── Prices ──────────────────────────────────────────────────────────────────
+  const currencyOf = useMemo(() => makeCurrencyOf(quotes, histCcy, allTxFlat), [quotes, histCcy, allTxFlat]);
+  const toUSD = useCallback((price, sym) => priceToUSD(price, currencyOf(sym), rates), [currencyOf, rates]);
 
-  const intradayPriceMaps = useMemo(() => {
-    if (!intradayHistData) return null;
-    const out = {};
-    for (const [sym, series] of Object.entries(intradayHistData)) {
-      if (!series?.length) continue;
-      out[sym] = new Map(series.map(([dt, p]) => [dt, p]));
-    }
-    return out;
-  }, [intradayHistData]);
+  // Daily closes with the live quote as last point
+  const history = useMemo(() => histData ? withLiveQuotes(histData, quotes) : null, [histData, quotes]);
 
   const intradayDates = useMemo(() => {
     if (!intradayHistData) return null;
@@ -3159,365 +3168,98 @@ function PerformanceView({ portfolios, allTransactions, currency, rates, quotes,
     return [...s].sort();
   }, [intradayHistData]);
 
-  // ── FX ──────────────────────────────────────────────────────────────────────
-  const toUSD = useCallback((price, sym) => {
-    const q = quotes[sym];
-    if (!q?.currency || q.currency === "USD") return price;
-    return (rates[q.currency] ?? 1) > 0 ? price / (rates[q.currency] ?? 1) : price;
-  }, [quotes, rates]);
-
-  // ── Resolution helper: bucket key for a date ────────────────────────────────
-  const resKey = useCallback((dateStr) => {
-    if (resolution === "day") return dateStr;
-    if (resolution === "week") {
-      // ISO week number based on Thursday rule
-      const d   = new Date(dateStr + "T00:00:00Z");
-      const thu = new Date(d); thu.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7) + 3);
-      const jan4 = new Date(Date.UTC(thu.getUTCFullYear(), 0, 4));
-      const wk   = Math.round((thu - jan4) / 6.048e8) + 1;
-      return `${thu.getUTCFullYear()}-W${String(wk).padStart(2, "0")}`;
-    }
-    if (resolution === "month")   return dateStr.slice(0, 7);
-    if (resolution === "quarter") {
-      const m = parseInt(dateStr.slice(5, 7));
-      return `${dateStr.slice(0, 4)}-Q${Math.ceil(m / 3)}`;
-    }
-    return dateStr;
-  }, [resolution]);
-
-  // All trading dates from histData (sorted)
-  const allDailyDates = useMemo(() => {
-    if (!histData) return [];
-    const s = new Set();
-    for (const series of Object.values(histData)) {
-      if (series) for (const [d] of series) s.add(d);
-    }
-    return [...s].sort();
-  }, [histData]);
-
-  // Resolved dates = last trading day of each resolution bucket
+  // Trading days of the period. The portfolio's own symbols decide where it starts.
   const resolvedDates = useMemo(() => {
-    if (!allDailyDates.length) return [];
-    const buckets = new Map();
-    for (const d of allDailyDates) buckets.set(resKey(d), d); // last date per period wins
-    return [...buckets.values()].sort();
-  }, [allDailyDates, resKey]);
+    if (!history) return [];
+    const own = Object.fromEntries(allSymbols.filter(s => history[s]?.length).map(s => [s, history[s]]));
+    return periodDates(Object.keys(own).length ? own : history, period);
+  }, [history, allSymbols, period]);
 
-  const resolvedSet = useMemo(() => new Set(resolvedDates), [resolvedDates]);
+  // ── Series: all figures come from metrics.js, here only scaled to the display currency ──
+  const usdToDisp = currency === "USD" ? 1 : (rates[currency] ?? 1);
+  const portfolioSeries = useCallback((txs, hist, dates) => {
+    const { points } = computeSeries({ txs, history: hist, dates, currencyOf, rates });
+    return {
+      txs,
+      vs: points.map(p => ({ date:p.date, value:p.value * usdToDisp, gain:p.gain * usdToDisp, ret:p.ret })),
+      cs: points.map(p => ({ date:p.date, cost:p.cost * usdToDisp })),
+    };
+  }, [currencyOf, rates, usdToDisp]);
+  const instrumentSeries = useCallback((symbol, txs, hist, dates) =>
+    computeInstrumentSeries({ symbol, txs, history: hist, dates, currencyOf, rates })
+      .map(p => ({ ...p, value:p.value * usdToDisp, cost:p.cost * usdToDisp, gain:p.gain * usdToDisp })),
+  [currencyOf, rates, usdToDisp]);
 
-  // ── Core series computation ─────────────────────────────────────────────────
-  // Runs over ALL daily dates (for price carry-forward accuracy),
-  // but only records a data-point at resolved dates.
-  const computeSeriesForTxList = useCallback((txList) => {
-    if (!allDailyDates.length || !Object.keys(priceMaps).length) return { vs:[], cs:[] };
-    const usdToDisp = currency === "USD" ? 1 : (rates[currency] ?? 1);
-    const sorted    = [...txList].sort((a, b) => a.date.localeCompare(b.date));
-    const qtyState  = {}, symCost = {}, lastPrice = {};
-    let txCursor = 0;
-    const vs = [], cs = [];
-    for (const date of allDailyDates) {
-      while (txCursor < sorted.length && sorted[txCursor].date <= date) {
-        const tx = sorted[txCursor++];
-        const sym = tx.symbol;
-        if (!qtyState[sym]) { qtyState[sym] = 0; symCost[sym] = 0; }
-        if (tx.type === "BUY") {
-          qtyState[sym] += tx.quantity;
-          symCost[sym]  += tx.quantity * (tx.price_usd || tx.price);
-        } else {
-          const avg = qtyState[sym] > 0 ? symCost[sym] / qtyState[sym] : 0;
-          qtyState[sym] = Math.max(0, qtyState[sym] - tx.quantity);
-          symCost[sym]  = Math.max(0, symCost[sym] - tx.quantity * avg);
-        }
-      }
-      for (const sym of Object.keys(qtyState)) {
-        const pm = priceMaps[sym];
-        if (pm) { const p = pm.get(date); if (p != null && p > 0) lastPrice[sym] = toUSD(p, sym); }
-      }
-      if (!resolvedSet.has(date)) continue;
-      let value = 0, runCost = 0;
-      for (const [sym, qty] of Object.entries(qtyState)) {
-        if (qty <= 0) continue;
-        if ((lastPrice[sym] ?? 0) > 0) value += qty * lastPrice[sym];
-        runCost += symCost[sym] ?? 0;
-      }
-      if (value <= 0 && vs.length === 0) continue;
-      vs.push({ date, value: value   * usdToDisp });
-      cs.push({ date, cost:  runCost * usdToDisp });
+  // Benchmark scaled to the primary line's first value, starting on the same day
+  const benchmarkSeries = useCallback((sym, i, hist, dates, first) => {
+    const prices = new Map(hist[sym] ?? []);
+    let base = null;
+    const vs = [];
+    for (const date of dates) {
+      const p = toUSD(prices.get(date), sym);
+      if (!(p > 0) || !first || date < first.date) continue;
+      base ??= p;
+      vs.push({ date, value: first.value * p / base, gain: first.value * (p / base - 1), ret: (p / base - 1) * 100 });
     }
-    return { vs, cs };
-  }, [allDailyDates, resolvedSet, priceMaps, toUSD, currency, rates]);
-
-  // Per-symbol series (instruments mode) — shows full period even before first buy
-  const computeSymbolSeries = useCallback((sym, txList) => {
-    if (!allDailyDates.length) return [];
-    const usdToDisp  = currency === "USD" ? 1 : (rates[currency] ?? 1);
-    const symTx      = txList.filter(t => t.symbol === sym)
-      .sort((a, b) => a.date.localeCompare(b.date));
-
-    // Pass 1: find the reference point (first date the symbol is owned)
-    // so we can normalize the unowned segments to the same scale.
-    let refValue = null, refPriceUSD = null;
-    { let qty2 = 0, lastP = null, cur = 0;
-      for (const date of allDailyDates) {
-        while (cur < symTx.length && symTx[cur].date <= date) {
-          const tx = symTx[cur++];
-          qty2 = tx.type === "BUY" ? qty2 + tx.quantity : Math.max(0, qty2 - tx.quantity);
-        }
-        const pm = priceMaps[sym];
-        if (pm) { const p = pm.get(date); if (p != null && p > 0) lastP = toUSD(p, sym); }
-        if (!resolvedSet.has(date) || !lastP || qty2 <= 0) continue;
-        refValue = qty2 * lastP; refPriceUSD = lastP; break;
-      }
-    }
-
-    // Pass 2: build series with owned/unowned flag
-    let qty = 0, cost = 0, lastPriceUSD = null, txCursor = 0;
-    const series = [];
-    for (const date of allDailyDates) {
-      while (txCursor < symTx.length && symTx[txCursor].date <= date) {
-        const tx = symTx[txCursor++];
-        if (tx.type === "BUY") {
-          qty  += tx.quantity;
-          cost += tx.quantity * (tx.price_usd || tx.price);
-        } else {
-          const avg = qty > 0 ? cost / qty : 0;
-          qty  = Math.max(0, qty  - tx.quantity);
-          cost = Math.max(0, cost - tx.quantity * avg);
-        }
-      }
-      const pm = priceMaps[sym];
-      if (pm) { const p = pm.get(date); if (p != null && p > 0) lastPriceUSD = toUSD(p, sym); }
-      if (!resolvedSet.has(date) || !lastPriceUSD) continue;
-      if (qty > 0) {
-        const value = qty * lastPriceUSD;
-        series.push({ date, value: value * usdToDisp, cost: cost * usdToDisp, owned: true });
-      } else if (refValue != null && refPriceUSD != null) {
-        // Outside ownership: normalize price relative to first-owned reference
-        const normValue = refValue * (lastPriceUSD / refPriceUSD);
-        series.push({ date, value: normValue * usdToDisp, cost: 0, owned: false });
-      }
-    }
-    return series;
-  }, [allDailyDates, resolvedSet, priceMaps, toUSD, currency, rates]);
-
-  // ── Intraday series (minute-level, portfolio) ───────────────────────────────
-  const computeIntradaySeries = useCallback((txList) => {
-    if (!intradayDates?.length || !intradayPriceMaps) return { vs: [], cs: [] };
-    const usdToDisp = currency === "USD" ? 1 : (rates[currency] ?? 1);
-    const qtyState = {}, symCost = {};
-    for (const tx of [...txList].sort((a, b) => a.date.localeCompare(b.date))) {
-      const sym = tx.symbol;
-      if (!qtyState[sym]) { qtyState[sym] = 0; symCost[sym] = 0; }
-      if (tx.type === "BUY") {
-        qtyState[sym] += tx.quantity;
-        symCost[sym]  += tx.quantity * (tx.price_usd || tx.price);
-      } else {
-        const avg = qtyState[sym] > 0 ? symCost[sym] / qtyState[sym] : 0;
-        qtyState[sym] = Math.max(0, qtyState[sym] - tx.quantity);
-        symCost[sym]  = Math.max(0, symCost[sym] - tx.quantity * avg);
-      }
-    }
-    const totalCost = Object.values(symCost).reduce((a, b) => a + b, 0);
-    const lastPriceUSD = {};
-    const vs = [], cs = [];
-    for (const dt of intradayDates) {
-      for (const sym of Object.keys(qtyState)) {
-        const pm = intradayPriceMaps[sym];
-        if (pm) { const p = pm.get(dt); if (p != null && p > 0) lastPriceUSD[sym] = toUSD(p, sym); }
-      }
-      let value = 0;
-      for (const [sym, qty] of Object.entries(qtyState)) {
-        if (qty <= 0) continue;
-        if ((lastPriceUSD[sym] ?? 0) > 0) value += qty * lastPriceUSD[sym];
-      }
-      if (value <= 0 && vs.length === 0) continue;
-      vs.push({ date: dt, value: value * usdToDisp });
-      cs.push({ date: dt, cost: totalCost * usdToDisp });
-    }
-    return { vs, cs };
-  }, [intradayDates, intradayPriceMaps, toUSD, currency, rates]);
-
-  const computeIntradaySymbolSeries = useCallback((sym, txList) => {
-    if (!intradayDates?.length || !intradayPriceMaps) return [];
-    const usdToDisp = currency === "USD" ? 1 : (rates[currency] ?? 1);
-    const symTx = txList.filter(t => t.symbol === sym).sort((a, b) => a.date.localeCompare(b.date));
-    let qty = 0, cost = 0;
-    for (const tx of symTx) {
-      if (tx.type === "BUY") { qty += tx.quantity; cost += tx.quantity * (tx.price_usd || tx.price); }
-      else { const avg = qty > 0 ? cost / qty : 0; qty = Math.max(0, qty - tx.quantity); cost = Math.max(0, cost - tx.quantity * avg); }
-    }
-    if (qty <= 0) return [];
-    const pm = intradayPriceMaps[sym];
-    if (!pm) return [];
-    let lastPriceUSD = null;
-    const series = [];
-    for (const dt of intradayDates) {
-      const p = pm.get(dt);
-      if (p != null && p > 0) lastPriceUSD = toUSD(p, sym);
-      if (lastPriceUSD == null) continue;
-      series.push({ date: dt, value: qty * lastPriceUSD * usdToDisp, cost: cost * usdToDisp });
-    }
-    return series;
-  }, [intradayDates, intradayPriceMaps, toUSD, currency, rates]);
+    if (vs.length < 2) return null;
+    const label = BENCHMARKS.find(b => b.sym === sym)?.label ?? sym;
+    return { key:`bench_${sym}`, label:`${label} (${sym})`, color: BENCH_COLORS[i % BENCH_COLORS.length],
+      vs, cs: null, isBenchmark:true };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toUSD]);
 
   // ── Build allSeries based on portViewMode × ansicht ────────────────────────
+  // Consolidated = separate line per portfolio (or per symbol×portfolio)
+  // Aggregated   = one combined line (all portfolios merged)
   const allSeries = useMemo(() => {
-    // ── Intraday branch: use minute-level data ─────────────────────────────
-    if (period === "Intraday" && intradayHistData && intradayDates?.length) {
-      const usdToDisp = currency === "USD" ? 1 : (rates[currency] ?? 1);
-      const isSplit       = portViewMode === "consolidated";
-      const isInstruments = ansicht === "instruments";
-      let baseSeries = [];
-      if (!isInstruments) {
-        if (isSplit) {
-          baseSeries = portfolios.map((p, i) => {
-            const txs = (allTransactions[p.id] ?? []).map(tx => ({ ...tx, portfolioId:p.id }));
-            const { vs, cs } = computeIntradaySeries(txs);
-            return { key:`port_${p.id}`, label:p.name, color: p.color || LINE_COLORS[i % LINE_COLORS.length], vs, cs, isPortfolio:true };
-          }).filter(s => s.vs.length > 0);
-        } else {
-          const { vs, cs } = computeIntradaySeries(allTxFlat);
-          const up = vs.length < 2 || vs[vs.length - 1].value >= vs[0].value;
-          baseSeries = [{ key:"total", label:"Gesamt", color: up ? "#34d399" : "#f87171", vs, cs, isPortfolio:true }];
-        }
-      } else {
-        if (isSplit) {
-          let colorIdx = 0;
-          for (const p of portfolios) {
-            const portTxs = (allTransactions[p.id] ?? []).map(tx => ({ ...tx, portfolioId:p.id }));
-            for (const sym of [...new Set(portTxs.map(t => t.symbol))]) {
-              const vs = computeIntradaySymbolSeries(sym, portTxs);
-              if (!vs.length) continue;
-              baseSeries.push({ key:`${p.id}_${sym}`, label:`${sym} · ${p.name}`, color: LINE_COLORS[colorIdx++ % LINE_COLORS.length], vs, cs: null, isPortfolio:true });
-            }
-          }
-        } else {
-          baseSeries = allSymbols.map((sym, i) => {
-            const vs   = computeIntradaySymbolSeries(sym, allTxFlat);
-            const name = allTxFlat.find(t => t.symbol === sym)?.name ?? sym;
-            return { key:sym, label:`${sym} · ${name}`, color: LINE_COLORS[i % LINE_COLORS.length], vs, cs: null, isPortfolio:true };
-          }).filter(s => s.vs.length > 0);
-        }
-      }
-      const primaryFirst = baseSeries[0]?.vs[0]?.value ?? 0;
-      const benchSeries = benchSymbols.map((sym, i) => {
-        const pm = intradayPriceMaps?.[sym];
-        if (!pm || !intradayDates.length) return null;
-        let normPrice = null;
-        const pts = [];
-        for (const dt of intradayDates) {
-          const p = pm.get(dt);
-          if (normPrice == null && p != null && p > 0 && primaryFirst > 0) normPrice = toUSD(p, sym);
-          if (normPrice != null && normPrice > 0 && p != null && p > 0) {
-            pts.push({ date: dt, value: primaryFirst * (toUSD(p, sym) / normPrice) * usdToDisp });
-          }
-        }
-        if (pts.length < 2) return null;
-        const bLabel = BENCHMARKS.find(b => b.sym === sym)?.label ?? sym;
-        return { key:`bench_${sym}`, label:`${bLabel} (${sym})`, color: BENCH_COLORS[i % BENCH_COLORS.length], vs: pts, cs: null, isBenchmark:true };
-      }).filter(Boolean);
-      return [...baseSeries, ...benchSeries];
-    }
-
-    if (!histData || !resolvedDates.length) return [];
-    const usdToDisp = currency === "USD" ? 1 : (rates[currency] ?? 1);
-
-    // ── Portfolio / instrument series ────────────────────────────────────────
-    let baseSeries = [];
-    // Consolidated = separate line per portfolio (or per symbol×portfolio)
-    // Aggregated   = one combined line (all portfolios merged)
+    const intraday = period === "Intraday" && intradayHistData && intradayDates?.length;
+    const hist  = intraday ? intradayHistData : history;
+    const dates = intraday ? intradayDates : resolvedDates;
+    if (!hist || !dates.length) return [];
     const isSplit       = portViewMode === "consolidated";
     const isInstruments = ansicht === "instruments";
+    const txsOf  = p => allTxFlat.filter(tx => tx.portfolioId === p.id);
+    const nameOf = sym => allTxFlat.find(t => t.symbol === sym)?.name ?? sym;
+    let baseSeries;
 
-    if (!isInstruments) {
-      // Portfolio value lines
-      if (isSplit) {
-        // Consolidated → one line per portfolio
-        baseSeries = portfolios.map((p, i) => {
-          const txs = (allTransactions[p.id] ?? []).map(tx => ({
-            ...tx, portfolioId:p.id, portfolioColor:p.color, portfolioName:p.name,
-          }));
-          const { vs, cs } = computeSeriesForTxList(txs);
-          return { key:`port_${p.id}`, label:p.name,
-            color: p.color || LINE_COLORS[i % LINE_COLORS.length], vs, cs, isPortfolio:true };
-        }).filter(s => s.vs.length > 0);
-      } else {
-        // Aggregated → single combined line
-        const { vs, cs } = computeSeriesForTxList(allTxFlat);
-        const up = vs.length < 2 || vs[vs.length - 1].value >= vs[0].value;
-        baseSeries = [{ key:"total", label:"Gesamt", color: up ? "#34d399" : "#f87171", vs, cs, isPortfolio:true }];
-      }
+    if (!isInstruments && isSplit) {
+      baseSeries = portfolios.map((p, i) => ({ key:`port_${p.id}`, label:p.name,
+        color: p.color || LINE_COLORS[i % LINE_COLORS.length], isPortfolio:true,
+        ...portfolioSeries(txsOf(p), hist, dates) }));
+    } else if (!isInstruments) {
+      const total = portfolioSeries(allTxFlat, hist, dates);
+      const up = (total.vs[total.vs.length - 1]?.gain ?? 0) >= 0;
+      baseSeries = [{ key:"total", label:"Gesamt", color: up ? "#34d399" : "#f87171", isPortfolio:true, ...total }];
+    } else if (isSplit) {
+      baseSeries = portfolios.flatMap(p => {
+        const txs = txsOf(p);
+        return [...new Set(txs.map(t => t.symbol))].map(sym => ({ key:`${p.id}_${sym}`, sym, label:`${sym} · ${p.name}`,
+          vs: instrumentSeries(sym, txs, hist, dates), cs: null, isPortfolio:true }));
+      }).filter(s => s.vs.length > 0)
+        .map((s, i) => ({ ...s, color: LINE_COLORS[i % LINE_COLORS.length] }));
     } else {
-      // Instrument value lines
-      if (isSplit) {
-        // Consolidated → one line per symbol×portfolio
-        let colorIdx = 0;
-        for (const p of portfolios) {
-          const portTxs = (allTransactions[p.id] ?? []).map(tx => ({
-            ...tx, portfolioId:p.id, portfolioColor:p.color, portfolioName:p.name,
-          }));
-          for (const sym of [...new Set(portTxs.map(t => t.symbol))]) {
-            const vs = computeSymbolSeries(sym, portTxs);
-            if (!vs.length) continue;
-            baseSeries.push({ key:`${p.id}_${sym}`, sym, label:`${sym} · ${p.name}`,
-              color: LINE_COLORS[colorIdx++ % LINE_COLORS.length], vs, cs: null, isPortfolio:true });
-          }
-        }
-      } else {
-        // Aggregated → one line per symbol (across all portfolios)
-        baseSeries = allSymbols.map((sym, i) => {
-          const vs   = computeSymbolSeries(sym, allTxFlat);
-          const name = allTxFlat.find(t => t.symbol === sym)?.name ?? sym;
-          return { key:sym, sym, label:`${sym} · ${name}`,
-            color: LINE_COLORS[i % LINE_COLORS.length], vs, cs: null, isPortfolio:true };
-        }).filter(s => s.vs.length > 0);
-      }
+      baseSeries = allSymbols.map((sym, i) => ({ key:sym, sym, label:`${sym} · ${nameOf(sym)}`,
+        color: LINE_COLORS[i % LINE_COLORS.length],
+        vs: instrumentSeries(sym, allTxFlat, hist, dates), cs: null, isPortfolio:true }));
     }
+    baseSeries = baseSeries.filter(s => s.vs.length > 0);
 
-    // ── Benchmark overlay series (normalized to primary series' first value) ─
-    const primaryFirst = baseSeries[0]?.vs[0]?.value ?? 0;
-    const benchSeries = benchSymbols.map((sym, i) => {
-      const pm = priceMaps[sym];
-      if (!pm || !resolvedDates.length) return null;
-      // Find first resolved date where both portfolio and benchmark have data
-      let normPrice = null;
-      const pts = [];
-      for (const date of resolvedDates) {
-        const p = pm.get(date);
-        if (normPrice == null && p != null && p > 0 && primaryFirst > 0) {
-          // First available benchmark price in the resolved date range
-          normPrice = toUSD(p, sym);
-        }
-        if (normPrice != null && normPrice > 0 && p != null && p > 0) {
-          const val = primaryFirst * (toUSD(p, sym) / normPrice);
-          pts.push({ date, value: val * usdToDisp });
-        }
-      }
-      if (pts.length < 2) return null;
-      const bLabel = BENCHMARKS.find(b => b.sym === sym)?.label ?? sym;
-      return { key:`bench_${sym}`, label:`${bLabel} (${sym})`,
-        color: BENCH_COLORS[i % BENCH_COLORS.length],
-        vs: pts, cs: null, isBenchmark:true };
-    }).filter(Boolean);
+    const benchSeries = benchSymbols
+      .map((sym, i) => benchmarkSeries(sym, i, hist, dates, baseSeries[0]?.vs[0])).filter(Boolean);
 
-    // ── Individual instrument overlay series ─────────────────────────────────
-    const instrSeries = instrOverlays.map((sym, i) => {
-      // If already in baseSeries, skip
-      if (baseSeries.some(s => s.key === sym || s.key.endsWith(`_${sym}`))) return null;
-      const vs   = computeSymbolSeries(sym, allTxFlat);
-      if (!vs.length) return null;
-      const name = allTxFlat.find(t => t.symbol === sym)?.name ?? sym;
-      return { key:`instr_${sym}`, sym, label:`${sym} · ${name}`,
+    // Individual instrument overlays, unless the symbol already has a line
+    const instrSeries = intraday ? [] : instrOverlays
+      .filter(sym => !baseSeries.some(s => s.key === sym || s.key.endsWith(`_${sym}`)))
+      .map((sym, i) => ({ key:`instr_${sym}`, sym, label:`${sym} · ${nameOf(sym)}`,
         color: LINE_COLORS[(baseSeries.length + i) % LINE_COLORS.length],
-        vs, cs: null, isInstrOverlay:true };
-    }).filter(Boolean);
+        vs: instrumentSeries(sym, allTxFlat, hist, dates), cs: null, isInstrOverlay:true }))
+      .filter(s => s.vs.length > 0);
 
     return [...baseSeries, ...benchSeries, ...instrSeries];
-  }, [portViewMode, ansicht, histData, resolvedDates, allTxFlat, portfolios, allTransactions,
-      allSymbols, benchSymbols, instrOverlays, priceMaps, toUSD, computeSeriesForTxList,
-      computeSymbolSeries, currency, rates,
-      period, intradayHistData, intradayDates, intradayPriceMaps,
-      computeIntradaySeries, computeIntradaySymbolSeries]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [portViewMode, ansicht, period, history, resolvedDates, intradayHistData, intradayDates,
+      allTxFlat, allSymbols, portfolios, benchSymbols, instrOverlays,
+      portfolioSeries, instrumentSeries, benchmarkSeries]);
 
   // Report series colors up so picker pills can match chart line colors
   // (must be AFTER allSeries declaration to avoid TDZ on the deps array)
@@ -3535,28 +3277,25 @@ function PerformanceView({ portfolios, allTransactions, currency, rates, quotes,
   // ── Display series: values transformed by yMode ──────────────────────────
   const displaySeries = useMemo(() => {
     if (yMode === "abs") return visibleSeries;
-    return visibleSeries.map(s => {
-      const base = s.vs.find(p => p.value > 0)?.value ?? 0;
-      if (!base) return s;
-      return {
-        ...s,
-        vs: s.vs.map(p => ({
-          ...p,
-          value: yMode === "rel"
-            ? p.value - base
-            : ((p.value - base) / base) * 100,
-        })),
-        cs: null,
-      };
-    });
+    // Gain and return without deposits and withdrawals, not the change in value
+    return visibleSeries.map(s => ({
+      ...s, vs: s.vs.map(p => ({ ...p, value: yMode === "rel" ? p.gain : p.ret })), cs: null,
+    }));
   }, [visibleSeries, yMode]);
 
   const toggleKey = useCallback((key) =>
     setHiddenKeys(prev => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; }),
   []);
 
-  // Primary series used for stats only — x-axis always uses the full fetched date range
-  const primarySeries = visibleSeries[0];
+  // Series behind the figures above the chart: all visible portfolios together, like in the
+  // header; otherwise the first visible line. The x-axis always uses the full date range.
+  const primarySeries = useMemo(() => {
+    const ports = visibleSeries.filter(s => s.txs);
+    if (ports.length < 2) return visibleSeries[0];
+    const intraday = period === "Intraday" && intradayDates?.length;
+    return portfolioSeries(ports.flatMap(s => s.txs), intraday ? intradayHistData : history,
+      intraday ? intradayDates : resolvedDates);
+  }, [visibleSeries, period, portfolioSeries, intradayHistData, intradayDates, history, resolvedDates]);
   // chartDates = full resolvedDates range; for intraday use minute-level datetime strings.
   const chartDates = (period === "Intraday" && intradayDates?.length) ? intradayDates : resolvedDates;
   const nPts       = chartDates.length;
@@ -3570,6 +3309,7 @@ function PerformanceView({ portfolios, allTransactions, currency, rates, quotes,
       if (!allSymbols.includes(sym)) continue;
       if (ansicht === "instruments" && hiddenKeys.has(sym)) continue;
       for (const div of divs) {
+        if (div.date < chartDates[0]) continue;
         let nearestIdx = null;
         for (let i = 0; i < chartDates.length; i++) {
           if (chartDates[i] >= div.date) { nearestIdx = i; break; }
@@ -3640,8 +3380,10 @@ function PerformanceView({ portfolios, allTransactions, currency, rates, quotes,
       if (showCost && s.cs) for (const pt of s.cs) if (pt.cost > 0) vals.push(pt.cost);
     }
     if (!vals.length) return { minV:0, maxV:1, yTicks:[] };
-    const mn = Math.min(...vals) * 0.97;
-    const mx = Math.max(...vals) * 1.03;
+    // Padding from the span, not the value: ±$ and ±% go below zero
+    const lo = Math.min(...vals), hi = Math.max(...vals);
+    const pad = (hi - lo) * 0.06 || Math.abs(hi) * 0.03 || 1;
+    const mn = lo - pad, mx = hi + pad;
     const step  = niceStep((mx - mn) / 5);
     const start = Math.floor(mn / step) * step;
     const ticks = [];
@@ -3650,7 +3392,7 @@ function PerformanceView({ portfolios, allTransactions, currency, rates, quotes,
   }, [displaySeries, showCost]);
 
   const xS = useCallback((i) => nPts < 2 ? 0 : (i / (nPts - 1)) * CW, [nPts, CW]);
-  const yS = useCallback((v)  => CH - ((v - minV) / Math.max(1, maxV - minV)) * CH, [CH, minV, maxV]);
+  const yS = useCallback((v)  => CH - ((v - minV) / ((maxV - minV) || 1)) * CH, [CH, minV, maxV]);
 
   // Helper to turn a point array into an SVG path string — defined at useMemo scope
   // to avoid nested-closure TDZ issues with esbuild minification.
@@ -3709,27 +3451,25 @@ function PerformanceView({ portfolios, allTransactions, currency, rates, quotes,
   // ── Stats (from primary series) ─────────────────────────────────────────────
   const stats = useMemo(() => {
     if (!primarySeries || primarySeries.vs.length < 2) return null;
-    const vs   = primarySeries.vs;
-    const cs   = primarySeries.cs;
-    const first = vs[0].value, last = vs[vs.length - 1].value;
-    const cost  = cs?.length ? cs[cs.length - 1].cost : 0;
-    const periodChange    = last - first;
-    const periodChangePct = first >= 100 ? (periodChange / first) * 100 : null;
+    const { vs, cs, txs } = primarySeries;
+    const end  = vs[vs.length - 1];
+    const last = end.value;
+    const cost = cs?.length ? cs[cs.length - 1].cost : end.cost ?? 0;
+    // The day counts from yesterday's close like in the header, not from the first minute
+    const day  = period === "Intraday" && txs ? periodSummary({ txs, period, quotes, currencyOf, rates }) : null;
+    const periodChange    = day?.gain != null ? day.gain * usdToDisp : end.gain;
+    const periodChangePct = day?.ret ?? end.ret;
     const glAbs = cost > 0 ? last - cost : null;
-    const glPct = cost > 0 ? ((last - cost) / cost) * 100 : null;
-    const txDateSet = new Set(allTxFlat.map(t => t.date));
+    const glPct = cost > 0 ? (last - cost) / cost * 100 : null;
+    const realized = txs ? buildLedger(txs).lots.reduce((s, l) => s + l.realizedUSD, 0) * usdToDisp : null;
     let bestDay = null, worstDay = null;
-    for (let i = 1; i < vs.length; i++) {
-      const d = vs[i].date;
-      if (txDateSet.has(d)) continue;
-      const prev = vs[i - 1].value;
-      if (prev <= 0) continue;
-      const pct = ((vs[i].value - prev) / prev) * 100;
-      if (bestDay  == null || pct > bestDay.pct)  bestDay  = { date:d, pct };
-      if (worstDay == null || pct < worstDay.pct) worstDay = { date:d, pct };
+    if (period !== "Intraday") for (let i = 1; i < vs.length; i++) {
+      const pct = ((1 + vs[i].ret / 100) / (1 + vs[i - 1].ret / 100) - 1) * 100;
+      if (bestDay  == null || pct > bestDay.pct)  bestDay  = { date:vs[i].date, pct };
+      if (worstDay == null || pct < worstDay.pct) worstDay = { date:vs[i].date, pct };
     }
-    return { first, last, cost, periodChange, periodChangePct, glAbs, glPct, bestDay, worstDay };
-  }, [primarySeries, allTxFlat]);
+    return { last, cost, periodChange, periodChangePct, glAbs, glPct, realized, bestDay, worstDay };
+  }, [primarySeries, period, quotes, currencyOf, rates, usdToDisp]);
 
   // ── Interaction ─────────────────────────────────────────────────────────────
   const handleMouseMove = useCallback((e) => {
@@ -3794,6 +3534,8 @@ function PerformanceView({ portfolios, allTransactions, currency, rates, quotes,
               ...(stats.glAbs != null ? [{ label:t("perf.glTotal"),
                 val:`${fmtV(stats.glAbs)} (${fmtPct(stats.glPct)})`,
                 color: stats.glAbs >= 0 ? THEME.green : THEME.red }] : []),
+              ...(stats.realized ? [{ label:t("perf.realized"), val: fmtV(stats.realized),
+                color: stats.realized >= 0 ? THEME.green : THEME.red }] : []),
               { label:`${t("perf.period")} (${periodLabel})`,
                 val: stats.periodChangePct != null
                   ? `${fmtV(stats.periodChange)} (${fmtPct(stats.periodChangePct)})`
@@ -3845,7 +3587,8 @@ function PerformanceView({ portfolios, allTransactions, currency, rates, quotes,
                 );
               })}
               <clipPath id="perfClip">
-                <rect x={PAD.left} y={PAD.top} width={CW} height={CH}/>
+                {/* Coordinates of the clipped group, which is already shifted by PAD */}
+                <rect x={0} y={0} width={CW} height={CH}/>
               </clipPath>
             </defs>
 
@@ -4617,7 +4360,7 @@ function SavingsPlansSection({ plans, portfolios, rates, onEdit, onDelete, onRep
   );
 }
 
-function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete, onEdit, onRefreshSymbol, onOpenSymbol, compact=false, period="Intraday", divCache={}, currency="USD" }) {
+function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete, onEdit, onRefreshSymbol, onOpenSymbol, compact=false, period="Intraday", divCache={}, currency="USD", priceHistory=null }) {
   const { t } = useTranslation();
   const [sortKey,    setSortKey]    = useState("date");
   const [sortDir,    setSortDir]    = useState("desc");
@@ -4693,101 +4436,74 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
     localStorage.removeItem("ptv3-pinned-cols");
   };
 
-  // Flatten all transactions with portfolio info
-  const allTxFlat = useMemo(() => {
-    const rows = [];
-    for (const p of portfolios) {
-      for (const tx of (allTransactions[p.id] ?? [])) {
-        const q = quotes[tx.symbol];
-        // curPriceUSD: convert quote price (in instrument's trading currency) to USD
-        const qCcy = q?.currency;
-        const qRate = (qCcy && qCcy !== "USD") ? (rates[qCcy] ?? 1) : 1;
-        const curPriceUSD = q ? (qRate > 0 ? q.price / qRate : q.price) : null;
-        // cost is the true USD cost basis (price_usd was saved at purchase-date FX rate)
-        const cost     = tx.quantity * (tx.price_usd || tx.price);
-        const curValue = curPriceUSD != null ? tx.quantity * curPriceUSD : null;
-        const glAbs    = curValue != null ? curValue - cost : null;
-        const glPct    = cost > 0 && curValue != null ? (curValue - cost) / cost * 100 : null;
-        // Period-based G/L — reference price from selected period
-        let prdAbs = null, prdPct = null;
-        if (curPriceUSD != null && q) {
-          let refPriceUSD = null;
-          if (period === "Intraday") {
-            const prevUSD = q.prevClose != null ? (qRate > 0 ? q.prevClose / qRate : q.prevClose) : null;
-            refPriceUSD = prevUSD;
-          } else {
-            const refKey = period === "Max" ? (q.refs?.["5Y"] ? "5Y" : "2Y") : period;
-            const ref = q.refs?.[refKey];
-            refPriceUSD = ref != null ? (qRate > 0 ? ref / qRate : ref) : null;
-          }
-          if (refPriceUSD != null) {
-            const refValue = tx.quantity * refPriceUSD;
-            prdAbs = (tx.quantity * curPriceUSD) - refValue;
-            prdPct = refValue > 0 ? (prdAbs / refValue) * 100 : null;
-          }
-        }
-        // Dividend data from cache
-        const div = divCache[tx.symbol];
-        rows.push({ ...tx, portfolioId:p.id, portfolioName:p.name, portfolioColor:p.color,
-          _cost:cost, _curPriceUSD:curPriceUSD, _curValue:curValue, _glAbs:glAbs, _glPct:glPct,
-          _prdAbs:prdAbs, _prdPct:prdPct, _div:div,
-          _quoteCcy:qCcy ?? "USD" });
-      }
-    }
-    return rows;
-  }, [portfolios, allTransactions, quotes, rates, period, divCache]);
+  // All figures come from metrics.js, so rows, totals, header and chart agree
+  const txsWithPortfolio = useMemo(() => portfolios.flatMap(p =>
+    (allTransactions[p.id] ?? []).map(tx => ({ ...tx, portfolioId:p.id, portfolioName:p.name, portfolioColor:p.color }))),
+  [portfolios, allTransactions]);
+  const ledger = useMemo(() => buildLedger(txsWithPortfolio), [txsWithPortfolio]);
+  const periodStats = useMemo(() => periodSummary({ txs: txsWithPortfolio, period, quotes, rates,
+    history: priceHistory?.results, currencyOf: makeCurrencyOf(quotes, priceHistory?.currencies, txsWithPortfolio) }),
+  [txsWithPortfolio, period, quotes, rates, priceHistory]);
 
-  const groupedData = useMemo(() => {
-    const map = {};
-    for (const tx of allTxFlat) {
-      // By symbol only: imported sells often spell the name differently ("NVIDIACorp.")
-      const key    = tx.symbol;
-      const isSell = tx.type === "SELL";
-      if (map[key]) {
-        const g = map[key];
-        g._txs.push(tx);
-        if (!isSell) {
-          // BUY: accumulate buy cost and qty for avg-cost basis
-          g._buyCost += tx._cost;
-          g._buyQty  += tx.quantity;
-        } else {
-          // SELL: reduces net position; do not add to cost basis
-          g._sellQty += tx.quantity;
+  // One row per transaction
+  const allTxFlat = useMemo(() => {
+    const start = periodStart(period);
+    return txsWithPortfolio.map(tx => {
+      const q           = quotes[tx.symbol];
+      const curPriceUSD = q ? priceToUSD(q.price, q.currency, rates) : null;
+      const amount      = txAmountUSD(tx);
+      const row = { ...tx, _cost:amount, _curPriceUSD:curPriceUSD, _curValue:null, _glAbs:null, _glPct:null,
+        _prdAbs:null, _prdPct:null, _div:divCache[tx.symbol], _quoteCcy:q?.currency ?? "USD" };
+      if (tx.type === "SELL") {
+        // A sale shows the gain it realised
+        const sale = ledger.sales.get(tx.id);
+        if (sale?.covered > 0) {
+          row._glAbs = sale.realizedUSD;
+          row._glPct = sale.costUSD > 0 ? sale.realizedUSD / sale.costUSD * 100 : null;
         }
-        // Period absolute: subtract sold shares' contribution
-        if (tx._prdAbs != null) g._prdAbs = (g._prdAbs ?? 0) + (isSell ? -tx._prdAbs : tx._prdAbs);
-        if (tx.date > g.date) g.date = tx.date;
-        if (g.type !== tx.type) g.type = "MIX";
-      } else {
-        const isSellFirst = tx.type === "SELL";
-        map[key] = {
-          ...tx, _isGroup:true, _key:key, _txs:[tx],
-          _buyCost: isSellFirst ? 0        : tx._cost,
-          _buyQty:  isSellFirst ? 0        : tx.quantity,
-          _sellQty: isSellFirst ? tx.quantity : 0,
-          _prdAbs:  isSellFirst ? (tx._prdAbs != null ? -tx._prdAbs : null) : tx._prdAbs,
-        };
+        return row;
       }
-    }
-    return Object.values(map).map(g => {
-      const netQty         = Math.round((g._buyQty - g._sellQty) * 1e6) / 1e6;
-      const name           = (g._txs.find(t => t.type === "BUY") ?? g).name;
-      // Closed (or oversold) position: keep it listed with its sale date, but no value or G/L
-      if (netQty <= 0.0001) return { ...g, name, type:"SELL", quantity: netQty, _closed:true,
-        _cost:0, _curValue:null, _glAbs:null, _glPct:null, _prdAbs:null, _prdPct:null, _avgBuyPriceUSD:null };
-      const avgBuyPriceUSD = g._buyQty > 0 ? g._buyCost / g._buyQty : null;
-      // Cost basis of remaining shares only
-      const _cost          = avgBuyPriceUSD != null ? avgBuyPriceUSD * netQty : 0;
-      // Current value of remaining shares only
-      const _curValue      = g._curPriceUSD != null ? netQty * g._curPriceUSD : null;
-      const _glAbs         = _curValue != null ? _curValue - _cost : null;
-      const _glPct         = _cost > 0 && _glAbs != null ? (_glAbs / _cost) * 100 : null;
-      const _refVal        = _curValue != null && g._prdAbs != null ? _curValue - g._prdAbs : null;
-      const _prdPct        = g._prdAbs != null && _refVal != null && _refVal > 0
-                             ? (g._prdAbs / _refVal) * 100 : null;
-      return { ...g, name, quantity: netQty, _cost, _curValue, _glAbs, _glPct, _prdPct, _avgBuyPriceUSD: avgBuyPriceUSD };
+      if (curPriceUSD == null) return row;
+      row._curValue = tx.quantity * curPriceUSD;
+      row._glAbs    = row._curValue - amount;
+      row._glPct    = amount > 0 ? row._glAbs / amount * 100 : null;
+      // Bought during the period: counts from the purchase, otherwise from the period's reference price
+      const refPrice = period === "Intraday" ? q.prevClose : q.refs?.[period];
+      const ref = period === "Max" || (start && tx.date > start) ? amount
+                : refPrice > 0 ? tx.quantity * priceToUSD(refPrice, q.currency, rates) : null;
+      if (ref > 0) { row._prdAbs = row._curValue - ref; row._prdPct = row._prdAbs / ref * 100; }
+      return row;
     });
-  }, [allTxFlat]);
+  }, [txsWithPortfolio, ledger, quotes, rates, period, divCache]);
+
+  // One row per symbol (by symbol only: imported sells often spell the name differently)
+  const groupedData = useMemo(() => {
+    const bySymbol = sumBySymbol(ledger.lots);
+    const groups = {};
+    for (const tx of allTxFlat) (groups[tx.symbol] ??= []).push(tx);
+    return Object.entries(groups).map(([sym, txs]) => {
+      const pos    = bySymbol[sym];
+      const closed = pos.qty <= 0;
+      const buy    = txs.find(tx => tx.type === "BUY");
+      const v      = valueLot(pos, quotes[sym], rates);
+      const prd    = periodStats?.bySymbol[sym];
+      return {
+        ...txs[0], _isGroup:true, _key:sym, _txs:txs, _closed:closed,
+        name: (buy ?? txs[0]).name,
+        date: txs.reduce((d, tx) => tx.date > d ? tx.date : d, ""),
+        // Closed positions stay listed with their sale date
+        type: closed ? "SELL" : txs.every(tx => tx.type === txs[0].type) ? txs[0].type : "MIX",
+        quantity: Math.round(pos.qty * 1e6) / 1e6, _uncovered: pos.uncoveredQty,
+        _cost: pos.costUSD, _valueUSD: v.valueUSD,       // totals: without a price at cost, like the header
+        _curValue: !closed && v.priced ? v.valueUSD : null,
+        _glAbs:    !closed && v.priced ? v.gainUSD : null,
+        _glPct:    !closed && v.priced && pos.costUSD > 0 ? v.gainUSD / pos.costUSD * 100 : null,
+        _prdAbs: prd?.gain || (prd && !closed) ? prd.gain : null,
+        _prdPct: prd?.gain || (prd && !closed) ? prd.ret  : null,
+        _avgBuyPriceUSD: closed ? null : pos.costUSD / pos.qty,
+      };
+    });
+  }, [allTxFlat, ledger, quotes, rates, periodStats]);
 
   const sorted = useMemo(() => {
     const data = (groupingMode && !compact) ? groupedData : allTxFlat;
@@ -4873,10 +4589,10 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
 
   // Totals always based on net positions (groupedData) to avoid double-counting SELLs
   const totalCost    = groupedData.reduce((s,r)=>s+r._cost,0);
-  const totalValue   = groupedData.reduce((s,r)=>s+(r._curValue??0),0);
-  const totalGL      = groupedData.reduce((s,r)=>s+(r._glAbs??0),0);
-  const totalPrdGL   = groupedData.reduce((s,r)=>s+(r._prdAbs??0),0);
-  const hasPrdGL     = groupedData.some(r=>r._prdAbs!=null);
+  const totalValue   = groupedData.reduce((s,r)=>s+r._valueUSD,0);
+  const totalGL      = totalValue - totalCost;
+  const totalPrdGL   = periodStats?.gain ?? 0;
+  const hasPrdGL     = periodStats?.gain != null;
 
   const SortIcon = ({ col }) => {
     if (!col.sortable) return null;
@@ -4947,7 +4663,7 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
           ["Total Cost",    `${cSym}${((totalCost*rate)/1000).toFixed(1)}K`, null, "Total cost basis across all positions at purchase-date FX rates."],
           ["Current Value", `${cSym}${((totalValue*rate)/1000).toFixed(1)}K`, null, "Current market value of all positions."],
           ["Total G/L",     `${totalGL>=0?"+":"−"}${cSym}${(Math.abs(totalGL*rate)/1000).toFixed(1)}K (${totalCost>0?((totalGL/totalCost)*100).toFixed(1):0}%)`, totalGL>=0?THEME.green:THEME.red, "Net unrealised Gain / Loss: current value minus total cost basis. Does not account for taxes or transaction fees."],
-          ...(hasPrdGL?[[`${period==="Intraday"?"1D":period} G/L`, `${totalPrdGL>=0?"+":"−"}${cSym}${(Math.abs(totalPrdGL*rate)/1000).toFixed(1)}K`, totalPrdGL>=0?THEME.green:THEME.red, `Gain/Loss over the selected ${period} period, based on period-start reference prices.`]]:[]),
+          ...(hasPrdGL?[[`${period==="Intraday"?"1D":period} G/L`, `${totalPrdGL>=0?"+":"−"}${cSym}${(Math.abs(totalPrdGL*rate)/1000).toFixed(1)}K`, totalPrdGL>=0?THEME.green:THEME.red, t("summary.periodGainTip")]]:[]),
         ].map(([l,v,c,tip])=>(
           <div key={l}>
             <div style={{fontSize:9,color:THEME.text3,textTransform:"uppercase",letterSpacing:".07em",marginBottom:2,display:"flex",alignItems:"center",gap:2}}>
@@ -5153,7 +4869,9 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
                       </div>
                     );
                     case "date": return (<span style={{ fontFamily:THEME.mono, fontSize:11, color:THEME.text3 }}>{grp.date}</span>);
-                    case "quantity": return (<span style={{ fontFamily:THEME.mono, fontSize:11, color:THEME.text2, fontWeight:600 }}>{grp.quantity}</span>);
+                    case "quantity": return (<span style={{ fontFamily:THEME.mono, fontSize:11, color:THEME.text2, fontWeight:600 }}>{grp.quantity}
+                      {grp._uncovered > 0 && <span title={t("check.uncoveredRow", { n: Math.round(grp._uncovered * 1e4) / 1e4 })}
+                        style={{ color:THEME.yellow, marginLeft:4 }}>⚠</span>}</span>);
                     case "price": return grp._avgBuyPriceUSD != null ? (
                       <span style={{ fontFamily:THEME.mono, fontSize:11, color:THEME.text2 }}>
                         <span style={{ fontSize:9, color:THEME.text3, marginRight:2 }}>avg</span>
@@ -5427,9 +5145,9 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
                       {totalPrdGL>=0?"+":"−"}{cSym}{Math.abs(totalPrdGL*rate).toLocaleString("en-US",{maximumFractionDigits:0})}
                     </span>
                   )}
-                  {col.key==="prdPct" && hasPrdGL&&totalPrdGL!==0&&totalValue>0&&(
-                    <span style={{color:totalPrdGL>=0?THEME.green:THEME.red}}>
-                      {totalPrdGL>=0?"+":""}{(totalPrdGL/totalValue*100).toFixed(1)}%
+                  {col.key==="prdPct" && periodStats?.ret != null&&(
+                    <span style={{color:periodStats.ret>=0?THEME.green:THEME.red}}>
+                      {periodStats.ret>=0?"+":""}{periodStats.ret.toFixed(1)}%
                     </span>
                   )}
                   {col.key==="glAbs"  && totalGL!==0&&(
@@ -6623,7 +6341,22 @@ const PerfLegend = ({ label }) => (
   </div>
 );
 
-function SummaryBar({ nodes, totalValueUSD, totalCostUSD, portfolioPerf, period, currency, rates, colorMode, onColorMode }) {
+// One line naming the bookings that distort the figures
+function DataCheckBar({ check }) {
+  const { t } = useTranslation();
+  const items = ["duplicates","uncovered","noPrice","noRate"].filter(k => check?.[k]?.length)
+    .map(k => t(`check.${k}`, { symbols: check[k].join(", ") }));
+  if (!items.length) return null;
+  return (
+    <div style={{ padding:"6px 22px", borderBottom:`1px solid ${THEME.border}`, background:THEME.surface,
+      display:"flex", alignItems:"baseline", gap:8, flexShrink:0, fontSize:11, color:THEME.text2 }}>
+      <span style={{ color:THEME.yellow }}>⚠</span>
+      <span><LabelTip text={t("check.tip")} width={260}>{t("check.title")}</LabelTip> {items.join(" · ")}</span>
+    </div>
+  );
+}
+
+function SummaryBar({ totalValueUSD, totalCostUSD, realizedUSD, portfolioPerf, period, currency, rates, colorMode, onColorMode }) {
   const { t } = useTranslation();
   const totalNetGain = totalValueUSD - totalCostUSD;
   return (
@@ -6631,11 +6364,13 @@ function SummaryBar({ nodes, totalValueUSD, totalCostUSD, portfolioPerf, period,
       background:THEME.surface, display:"flex", alignItems:"stretch", flexShrink:0 }}>
       {[
         [t("summary.totalValue"), fmtVal(totalValueUSD, currency, rates), null, "Current market value of all positions across all portfolios."],
-        [t("summary.totalCost"),  fmtVal(totalCostUSD,  currency, rates), null, "Total cost basis: sum of all purchases at their original prices converted to USD."],
-        [t("summary.netGl"),      `${totalNetGain>=0?"+":""}${fmtVal(Math.abs(totalNetGain),currency,rates)} (${fmtPct(totalCostUSD>0?(totalNetGain/totalCostUSD)*100:null)})`,
-                          totalNetGain>=0?THEME.green:THEME.red, "Net unrealised Gain / Loss across all portfolios. No taxes or fees deducted."],
+        [t("summary.totalCost"),  fmtVal(totalCostUSD,  currency, rates), null, t("summary.costTip")],
+        [t("summary.netGl"),      `${totalNetGain>=0?"+":"−"}${fmtVal(Math.abs(totalNetGain),currency,rates)} (${fmtPct(totalCostUSD>0?(totalNetGain/totalCostUSD)*100:null)})`,
+                          totalNetGain>=0?THEME.green:THEME.red, t("summary.netGlTip")],
+        [t("summary.realized"),   `${realizedUSD>=0?"+":"−"}${fmtVal(Math.abs(realizedUSD),currency,rates)}`,
+                          realizedUSD>=0?THEME.green:THEME.red, t("summary.realizedTip")],
         [`${period==="Intraday"?"1D":period} ${t("summary.return")}`, fmtPct(portfolioPerf),
-                          portfolioPerf!=null?(portfolioPerf>=0?THEME.green:THEME.red):THEME.text3, `Weighted price change over the selected period (${period}).`],
+                          portfolioPerf!=null?(portfolioPerf>=0?THEME.green:THEME.red):THEME.text3, t("summary.returnTip")],
       ].map(([lbl,val,color,tip]) => (
         <KpiTile key={lbl} color={color} label={tip ? <LabelTip text={tip} width={210}>{lbl}</LabelTip> : lbl}>{val}</KpiTile>
       ))}
@@ -8971,22 +8706,15 @@ export default function App() {
 
   // ── Positions derived from transactions ───────────────────────────────────
   // Returns positions per portfolio
+  const activeTxs = useMemo(() => activePortfolioIds.flatMap(pid =>
+    (allTransactions[pid] ?? []).map(tx => ({ ...tx, portfolioId:pid }))), [allTransactions, activePortfolioIds]);
+  const ledger = useMemo(() => buildLedger(activeTxs), [activeTxs]);
   const positionsByPortfolio = useMemo(() => {
-    const result = {};
-    for (const pid of activePortfolioIds) {
-      const txs = allTransactions[pid] ?? [];
-      const map = {};
-      for (const tx of txs) {
-        const sym = tx.symbol;
-        if (!map[sym]) map[sym] = { symbol:sym, name:tx.name, isin:tx.isin||null, qty:0, costUSD:0, portfolioId:pid };
-        const qty = tx.type==="BUY" ? tx.quantity : -tx.quantity;
-        map[sym].qty     += qty;
-        map[sym].costUSD += tx.type==="BUY" ? tx.quantity * (tx.price_usd||tx.price) : 0;
-      }
-      result[pid] = Object.values(map).filter(p => p.qty > 0.0001);
-    }
+    const result = Object.fromEntries(activePortfolioIds.map(pid => [pid, []]));
+    for (const lot of ledger.lots) if (lot.qty > 0) result[lot.portfolioId]?.push(lot);
     return result;
-  }, [allTransactions, activePortfolioIds]);
+  }, [ledger, activePortfolioIds]);
+  const realizedUSD = useMemo(() => ledger.lots.reduce((s, l) => s + l.realizedUSD, 0), [ledger]);
 
   // All unique symbols across active portfolios
   const allSymbols = useMemo(() => {
@@ -9012,8 +8740,8 @@ export default function App() {
     }
     if (period === "Max") {
       // costUSD is the true USD cost basis. Convert current price to USD for fair comparison.
-      const r = (q.currency && q.currency !== "USD") ? (rates[q.currency] ?? 1) : 1;
-      const currentUSD = r > 0 ? q.price / r : q.price;
+      const currentUSD = priceToUSD(q.price, q.currency, rates);
+      if (currentUSD == null) return null;
       const avgCostUSD = p.qty > 0 ? p.costUSD / p.qty : 0;
       return avgCostUSD > 0 ? ((currentUSD - avgCostUSD)/avgCostUSD)*100 : null;
     }
@@ -9024,40 +8752,25 @@ export default function App() {
     return null;
   }, [quotes, period, rates]);
 
-  // ── Helper: convert a quote price to USD using live rates ──────────────────
-  // rates = { USD:1, EUR:0.92, CHF:0.90, ... } meaning 1 USD = X foreignCcy
-  // so foreignCcy → USD: divide by rate.  E.g. CHF price / 0.90 = USD price
-  const toUSD = useCallback((price, quoteCurrency) => {
-    if (!quoteCurrency || quoteCurrency === "USD") return price;
-    const r = rates[quoteCurrency] ?? 1;
-    return r > 0 ? price / r : price;
-  }, [rates]);
-
   // ── Tree nodes per portfolio ───────────────────────────────────────────────
   const treeNodesByPortfolio = useMemo(() => {
     const result = {};
     for (const pid of activePortfolioIds) {
       const positions = positionsByPortfolio[pid] ?? [];
-      const totalUSD  = positions.reduce((s,p) => {
+      const valued    = positions.map(p => valueLot(p, quotes[p.symbol], rates));
+      const totalUSD  = valued.reduce((s,v) => s + v.valueUSD, 0);
+      result[pid] = positions.map((p, i) => {
         const q = quotes[p.symbol];
-        const priceUSD = q ? toUSD(q.price, q.currency) : p.costUSD/Math.max(p.qty,1);
-        return s + priceUSD * p.qty;
-      }, 0);
-      result[pid] = positions.map(p => {
-        const q               = quotes[p.symbol];
-        // Convert quote price (in instrument's trading currency) to USD
-        const currentPriceUSD = q ? toUSD(q.price, q.currency) : p.costUSD/Math.max(p.qty,1);
-        const valueUSD        = currentPriceUSD * p.qty;
-        const perf            = getPosPerf(p);
-        const gainLossUSD     = valueUSD - p.costUSD;
-        const glPerf          = p.costUSD > 0 ? (gainLossUSD/p.costUSD)*100 : null;
+        const { priceUSD:currentPriceUSD, valueUSD, gainUSD:gainLossUSD } = valued[i];
+        const perf   = getPosPerf(p);
+        const glPerf = p.costUSD > 0 ? (gainLossUSD/p.costUSD)*100 : null;
         return { ...p, portfolioId:pid, currentPriceUSD, valueUSD, perf, glPerf, gainLossUSD,
                  weight: totalUSD > 0 ? (valueUSD/totalUSD)*100 : 0,
                  quote:q, shortName:q?.shortName??null, longName:q?.longName??null };
       });
     }
     return result;
-  }, [positionsByPortfolio, quotes, getPosPerf, activePortfolioIds]);
+  }, [positionsByPortfolio, quotes, rates, getPosPerf, activePortfolioIds]);
 
   // ── Aggregated nodes (merge same symbol across portfolios) ────────────────
   const aggregatedNodes = useMemo(() => {
@@ -9093,33 +8806,23 @@ export default function App() {
   }, [viewMode, aggregatedNodes, treeNodesByPortfolio, activePortfolioIds]);
 
   // ── Portfolio performance summary ─────────────────────────────────────────
-  const { totalValueUSD, totalCostUSD, portfolioPerf } = useMemo(() => {
-    // allNodes.valueUSD and costUSD are already in true USD — use them directly
-    const tvUSD = allNodes.reduce((s,n) => s + (n.valueUSD??0), 0);
-    const tcUSD = allNodes.reduce((s,n) => s + n.costUSD, 0);
-    let sv=0, cv=0;
-    for (const n of allNodes) {
-      const q = n.quote;
-      if (!q?.price) continue;
-      // Convert quote prices to USD using the instrument's trading currency
-      const r = (q.currency && q.currency !== "USD") ? (rates[q.currency] ?? 1) : 1;
-      const priceUSD   = r > 0 ? q.price / r : q.price;
-      if (period==="Max") {
-        const avgCostUSD = n.qty > 0 ? n.costUSD / n.qty : 0;
-        if (avgCostUSD > 0) { sv += avgCostUSD * n.qty; cv += priceUSD * n.qty; }
-        continue;
-      }
-      const refNative = period==="Intraday"
-        ? (q.prevClose>0 ? q.prevClose : q.open)
-        : (q.refs?.[period] ? +q.refs[period] : null);
-      if (!refNative) continue;
-      const refUSD = r > 0 ? refNative / r : refNative;
-      sv += refUSD   * n.qty;
-      cv += priceUSD * n.qty;
-    }
-    return { totalValueUSD:tvUSD, totalCostUSD:tcUSD,
-             portfolioPerf: sv>0?((cv-sv)/sv)*100:null };
-  }, [allNodes, period, rates]);
+  const totalValueUSD = allNodes.reduce((s,n) => s + (n.valueUSD ?? 0), 0);
+  const totalCostUSD  = allNodes.reduce((s,n) => s + n.costUSD, 0);
+
+  // Daily closes of everything ever traded: the period return needs sold positions too
+  const [priceHistory, setPriceHistory] = useState(null);   // { results, currencies }
+  const tradedSymbols = useMemo(() => [...new Set(activeTxs.map(tx => tx.symbol))].sort().join(","), [activeTxs]);
+  useEffect(() => {
+    setPriceHistory(null);
+    if (!initialized || !tradedSymbols || period === "Intraday") return;
+    let stale = false;
+    quotesApi.historyMulti(tradedSymbols.split(","), PERIOD_HISTORY_RANGE[period])
+      .then(res => { if (!stale) setPriceHistory(res); }).catch(() => {});
+    return () => { stale = true; };
+  }, [initialized, tradedSymbols, period]);
+  const portfolioPerf = useMemo(() => periodSummary({ txs: activeTxs, period, quotes, rates,
+    history: priceHistory?.results, currencyOf: makeCurrencyOf(quotes, priceHistory?.currencies, activeTxs) })?.ret ?? null,
+  [activeTxs, period, quotes, rates, priceHistory]);
 
   // ── Quote fetching ────────────────────────────────────────────────────────
   const fetchQuotes = useCallback(async (syms, force=false) => {
@@ -9152,6 +8855,10 @@ export default function App() {
     if (missing.length) fetchQuotes(missing);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allSymbols, initialized]);
+
+  // Only once quotes are in, otherwise every position would briefly count as "no price"
+  const dataCheck = useMemo(() => lastUpdated && !fetchStatus ? checkData(activeTxs, quotes, rates) : null,
+    [activeTxs, quotes, rates, lastUpdated, fetchStatus]);
 
   const handleRefresh = useCallback(() => fetchQuotes(allSymbols, true), [allSymbols, fetchQuotes]);
 
@@ -9560,12 +9267,14 @@ export default function App() {
           {/* Summary bar */}
           {!detailSymbol && allNodes.length > 0 && !["correlation","montecarlo","rebalance","calendar","historic"].includes(activeTab) && (
             <SummaryBar
-              nodes={allNodes}
-              totalValueUSD={totalValueUSD} totalCostUSD={totalCostUSD}
+              totalValueUSD={totalValueUSD} totalCostUSD={totalCostUSD} realizedUSD={realizedUSD}
               portfolioPerf={portfolioPerf} period={period}
               currency={currency} rates={rates}
               colorMode={colorMode} onColorMode={setColorMode}/>
           )}
+
+          {/* Data problems that make the figures wrong */}
+          {!detailSymbol && <DataCheckBar check={dataCheck}/>}
 
           {/* Fetch errors */}
           {Object.keys(fetchErrors).length > 0 && (
@@ -9687,7 +9396,7 @@ export default function App() {
                   onRefreshSymbol={sym => fetchQuotes([sym], true)}
                   onOpenSymbol={openDetail}
                   onEdit={(pid, tx) => setEditTx({ portfolioId:pid, tx })}
-                  period={period} divCache={portfolioDivCache}
+                  period={period} divCache={portfolioDivCache} priceHistory={priceHistory}
                   currency={currency}/>
               </div>
             )}
@@ -9701,7 +9410,7 @@ export default function App() {
                   onRefreshSymbol={sym => fetchQuotes([sym], true)}
                   onOpenSymbol={openDetail}
                   onEdit={(pid, tx) => setEditTx({ portfolioId:pid, tx })}
-                  period={period} divCache={portfolioDivCache}
+                  period={period} divCache={portfolioDivCache} priceHistory={priceHistory}
                   currency={currency}/>
               </div>
             )}
@@ -9721,6 +9430,7 @@ export default function App() {
                   quotes={quotes}
                   rates={rates}
                   currency={currency}
+                  fetchHistory={quotesApi.historyMulti}
                   divCache={portfolioDivCache}/>
               </div>
             )}

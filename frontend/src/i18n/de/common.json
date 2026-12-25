@@ -81,21 +81,28 @@
   },
   "summary": {
     "totalValue": "Gesamtwert",
-    "totalCost": "Gesamtkosten",
-    "netGl": "G/V Gesamt",
+    "totalCost": "Einstand",
+    "netGl": "Kursgewinn offen",
     "return": "Rendite",
     "mktPct": "Mkt %",
-    "gl": "G/V"
+    "gl": "G/V",
+    "realized": "Gewinn realisiert",
+    "costTip": "Einstand der Anteile, die du noch hältst (Durchschnittskurs, Wechselkurs des Kauftags). Verkaufte Anteile zählen nicht mehr mit.",
+    "netGlTip": "Kursgewinn der offenen Positionen: aktueller Wert minus Einstand. Ohne Steuern, Gebühren und Dividenden.",
+    "realizedTip": "Gewinn aus allen Verkäufen: Erlös minus Einstand der verkauften Anteile. Ohne Steuern, Gebühren und Dividenden.",
+    "returnTip": "Zeitgewichtete Rendite im gewählten Zeitraum. Ein- und Auszahlungen sind herausgerechnet, der Wert lässt sich mit einem Index vergleichen. Ohne Dividenden und Wechselkursänderungen.",
+    "periodGainTip": "Gewinn im gewählten Zeitraum ohne Ein- und Auszahlungen, einschließlich inzwischen verkaufter Anteile."
   },
   "perf": {
     "currentValue": "Aktueller Wert",
-    "invested": "Investiert",
-    "glTotal": "G/V Gesamt",
+    "invested": "Einstand",
+    "glTotal": "Kursgewinn offen",
     "period": "Periode",
     "bestDay": "Bester Tag",
     "worstDay": "Schlechtester",
     "loading": "Laden…",
-    "noData": "Keine Daten für den gewählten Zeitraum"
+    "noData": "Keine Daten für den gewählten Zeitraum",
+    "realized": "Gewinn realisiert"
   },
   "tx": {
     "one": "Transaktion",
@@ -446,5 +453,21 @@
     "saveActiveTitle": "Änderungen in „{{name}}“ speichern – gilt für alle Instrumente",
     "barsSuffix": "Balken",
     "p_bars": "Im Portfolio · Balken"
+  },
+  "check": {
+    "title": "Daten prüfen:",
+    "tip": "Diese Buchungen oder Kurse verfälschen die Kennzahlen. Positionen ohne Kurs oder Wechselkurs zählen mit ihrem Einstand.",
+    "duplicates": "möglicherweise doppelt gebucht: {{symbols}}",
+    "uncovered": "mehr verkauft als gekauft: {{symbols}}",
+    "noPrice": "kein Kurs: {{symbols}}",
+    "noRate": "kein Wechselkurs: {{symbols}}",
+    "uncoveredRow": "{{n}} Stück verkauft, für die kein Kauf gebucht ist"
+  },
+  "mc": {
+    "sigmaTip": "Jährliche Schwankung des gesamten Portfolios, berechnet aus den täglichen Kursen des letzten Jahres mit den heutigen Gewichten. Ein höherer Wert ergibt eine breitere Streuung der Simulation.",
+    "sigmaAssumed": "(Annahme, keine Kursdaten)"
+  },
+  "rebalance": {
+    "setTargets": "Lege Zielgewichte fest, um Abweichungen zu sehen"
   }
 }

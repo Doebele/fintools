@@ -81,21 +81,28 @@
   },
   "summary": {
     "totalValue": "Total Value",
-    "totalCost": "Total Cost",
-    "netGl": "Net G/L",
+    "totalCost": "Cost basis",
+    "netGl": "Unrealised gain",
     "return": "Return",
     "mktPct": "Mkt %",
-    "gl": "G&L"
+    "gl": "G&L",
+    "realized": "Realised gain",
+    "costTip": "Cost of the shares you still hold (average price, exchange rate of the purchase date). Sold shares no longer count.",
+    "netGlTip": "Price gain of open positions: current value minus cost. Excludes taxes, fees and dividends.",
+    "realizedTip": "Gain from all sales: proceeds minus the cost of the shares sold. Excludes taxes, fees and dividends.",
+    "returnTip": "Time-weighted return over the selected period. Deposits and withdrawals are taken out, so it can be compared with an index. Excludes dividends and currency moves.",
+    "periodGainTip": "Gain in the selected period without deposits and withdrawals, including shares sold in the meantime."
   },
   "perf": {
     "currentValue": "Current Value",
-    "invested": "Invested",
-    "glTotal": "G/L Total",
+    "invested": "Cost basis",
+    "glTotal": "Unrealised gain",
     "period": "Period",
     "bestDay": "Best Day",
     "worstDay": "Worst Day",
     "loading": "Loading…",
-    "noData": "No data for the selected period"
+    "noData": "No data for the selected period",
+    "realized": "Realised gain"
   },
   "tx": {
     "one": "Transaction",
@@ -446,5 +453,21 @@
     "saveActiveTitle": "Save changes to “{{name}}” — applies to every instrument",
     "barsSuffix": "bar chart",
     "p_bars": "In the portfolio · bar chart"
+  },
+  "check": {
+    "title": "Check your data:",
+    "tip": "These bookings or prices distort the figures. Positions without a price or exchange rate are carried at cost.",
+    "duplicates": "possibly booked twice: {{symbols}}",
+    "uncovered": "sold more than bought: {{symbols}}",
+    "noPrice": "no price: {{symbols}}",
+    "noRate": "no exchange rate: {{symbols}}",
+    "uncoveredRow": "{{n}} shares sold without a recorded purchase"
+  },
+  "mc": {
+    "sigmaTip": "Annual volatility of the whole portfolio, from last year's daily prices at today's weights. A higher value gives a wider spread of outcomes.",
+    "sigmaAssumed": "(assumed, no price data)"
+  },
+  "rebalance": {
+    "setTargets": "Set target weights to see drift"
   }
 }

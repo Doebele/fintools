@@ -268,6 +268,20 @@ db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(lower(email)
 
 log.info('Database ready:', DB_PATH);
 
+// ─── Async route errors ───────────────────────────────────────────────────────
+// Express 4 ignores the promise of an async handler. A throw outside its try/catch
+// became an unhandled rejection, which ends the Node process, so one bad request could
+// take the backend down. Every handler registered below passes its rejection to next().
+for (const method of ['get', 'post', 'put', 'patch', 'delete']) {
+  const register = app[method].bind(app);
+  app[method] = (path, ...handlers) => register(path, ...handlers.map(h =>
+    typeof h !== 'function' ? h : (req, res, next) => {
+      const out = h(req, res, next);
+      if (typeof out?.catch === 'function') out.catch(next);
+      return out;
+    }));
+}
+
 // ─── Middleware ───────────────────────────────────────────────────────────────
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(compression());
@@ -1720,6 +1734,7 @@ app.post('/api/quotes/batch', async (req, res) => {
       name: meta.shortName ?? meta.longName ?? sym,
       longName: meta.longName ?? null,
       currency: meta.currency ?? 'USD',
+      instrumentType: meta.instrumentType ?? null,   // EQUITY | ETF | MUTUALFUND | …
       trailingPE:  meta.trailingPE   ?? null,
       forwardPE:   meta.forwardPE    ?? null,
       marketCap:   meta.marketCap    ?? null,
@@ -2292,7 +2307,7 @@ app.get('/api/etf/:ticker/holdings', async (req, res) => {
     }
     return res.status(404).json({
       error: 'Holdings not available for this ETF',
-      hint:  source === 'av' ? 'Check AV_API_KEY environment variable' : 'Static data missing',
+      hint:  AV_KEY_AVAILABLE ? 'No data source knows holdings for this ticker' : 'Set AV_API_KEY to query Alpha Vantage as well',
       ticker,
     });
   }
@@ -3189,21 +3204,23 @@ app.post('/api/portfolios/:id/import', upload.single('file'), async (req, res) =
 
 // POST /api/quotes/history-multi  — fetch daily close series for correlation / monte carlo
 // Body: { symbols: ["AAPL","MSFT",...], range: "2y"|"1y" }
+// Returns: { results: { SYM: [[date, close], …] }, currencies: { SYM: "USD" } }
 app.post('/api/quotes/history-multi', async (req, res) => {
   const { symbols = [], range = '2y' } = req.body;
   if (!Array.isArray(symbols) || !symbols.length) return err(res, 400, 'symbols required');
   const uniq = [...new Set(symbols.map(s => s.toUpperCase()))].slice(0, 40);
   const CACHE_TTL = 240; // 4 hours
-  const results = {};
+  const results = {}, currencies = {};
+  const put = (sym, { series, currency }) => { results[sym] = series; if (currency) currencies[sym] = currency; };
 
   await Promise.all(uniq.map(async sym => {
-    const cacheKey = `hist_${range}_${sym}`;
+    const cacheKey = `histc_${range}_${sym}`;
     try {
       const cached = db.prepare(
         `SELECT data, updated_at FROM quotes_cache WHERE symbol=?
          AND datetime(updated_at) > datetime('now', '-${CACHE_TTL} minutes')`
       ).get(cacheKey);
-      if (cached) { results[sym] = JSON.parse(cached.data); return; }
+      if (cached) { put(sym, JSON.parse(cached.data)); return; }
 
       const data = await fetchYahoo(sym, range, '1d');
       const r    = data.chart?.result?.[0];
@@ -3217,14 +3234,14 @@ app.post('/api/quotes/history-multi', async (req, res) => {
       ]).filter(([, v]) => v != null);
 
       db.prepare(`INSERT OR REPLACE INTO quotes_cache (symbol, data, source, updated_at) VALUES (?, ?, 'hist', CURRENT_TIMESTAMP)`)
-        .run(cacheKey, JSON.stringify(series));
-      results[sym] = series;
+        .run(cacheKey, JSON.stringify({ series, currency: r.meta?.currency ?? null }));
+      put(sym, { series, currency: r.meta?.currency });
     } catch(e) {
       results[sym] = null;
     }
   }));
 
-  res.json({ results });
+  res.json({ results, currencies });
 });
 
 // POST /api/quotes/history-multi-intraday  — minute-level prices for today
@@ -3690,4 +3707,12 @@ app.put('/api/users/:id/rebalance-targets', requireSelf, (req, res) => {
     ON CONFLICT(user_id, key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
   `).run(userId, JSON.stringify(targets));
   res.json({ ok: true });
+});
+
+// Last in line: whatever a route throws ends as JSON instead of a stack trace or a dead process
+app.use((e, req, res, next) => {
+  log.error(`${req.method} ${req.path}:`, e.stack || e.message);
+  if (res.headersSent) return next(e);
+  const status = e.status >= 400 && e.status < 500 ? e.status : 500;
+  err(res, status, status === 500 ? 'Internal server error' : e.message);
 });
