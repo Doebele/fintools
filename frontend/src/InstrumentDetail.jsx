@@ -376,7 +376,8 @@ export default function InstrumentDetail({
     return () => { alive = false; };
   }, [symbol, reload]);
   useEffect(() => {
-    const onKey = e => e.key === "Escape" && onClose?.();
+    // An open dialog takes the key first
+    const onKey = e => e.key === "Escape" && !document.querySelector(".dialog-backdrop") && onClose?.();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);

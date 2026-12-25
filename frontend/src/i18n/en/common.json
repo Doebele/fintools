@@ -29,7 +29,13 @@
     "settings": "Settings",
     "logout": "Log out",
     "langDe": "German",
-    "langEn": "English"
+    "langEn": "English",
+    "newPortfolio": "New portfolio",
+    "portfolios": "Portfolios",
+    "actions": "Actions",
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar",
+    "rename": "Rename"
   },
   "portfolio": {
     "rename": "Rename portfolio",
@@ -127,7 +133,7 @@
     "hint": "Comdirect, Flatex, …"
   },
   "settings": {
-    "title": "Data Source Settings",
+    "title": "Settings",
     "save": "Save Settings",
     "testConn": "Test Connection",
     "testing": "Testing…",
@@ -146,7 +152,16 @@
     "chooseModel": "— Select model —",
     "modelHint": "“Test Connection” loads the model list",
     "modelsFound": "{{count}} models available",
-    "quoteSource": "Quote Data Source"
+    "quoteSource": "Quote Data Source",
+    "theme": "Appearance",
+    "language": "Language",
+    "density": "Size",
+    "currency": "Display currency",
+    "recalcFx": "Exchange rates of your transactions",
+    "recalcFxText": "Recalculates the dollar value of all transactions in other currencies with the rate of the trade date.",
+    "recalcFxRun": "Recalculate",
+    "recalcFxConfirm": "Recalculate the dollar value of all transactions in other currencies with historical exchange rates?",
+    "recalcFxDone": "Recalculated: {{fixed}}\nAlready correct: {{skipped}}\nFailed: {{failed}}"
   },
   "tips": {
     "noSymbolFound": "No symbol found for this ISIN",
@@ -287,7 +302,8 @@
     "passkeyLogin": "Sign in with passkey",
     "err_pkLogin": "The passkey was not accepted.",
     "err_pkReg": "The passkey could not be verified. Please try again.",
-    "err_pkDup": "This device already has a passkey for your account."
+    "err_pkDup": "This device already has a passkey for your account.",
+    "stay": "Stay logged in"
   },
   "profile": {
     "title": "Profile",
@@ -511,5 +527,16 @@
     "emptyText": "Enter your first purchase or import your transactions. Value, return and hints will show up here.",
     "noPlans": "No savings plans yet",
     "noPlansText": "You create a savings plan when adding a transaction."
+  },
+  "palette": {
+    "title": "Search",
+    "placeholder": "Find a position, view or action",
+    "positions": "Holdings",
+    "views": "Views",
+    "actions": "Actions",
+    "none": "Nothing found",
+    "buy": "Add purchase: {{symbol}}",
+    "txWords": "buy sell purchase savings plan new",
+    "settingsWords": "language light dark currency password"
   }
 }

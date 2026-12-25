@@ -523,7 +523,7 @@ app.post('/api/users/login', async (req, res) => {
 
 // What a successful login returns (password or passkey): user, new session token,
 // portfolios and settings
-function loginResponse(user) {
+function loginResponse(user, token = newSession(user.id)) {
   const portfolios = db.prepare(`
     SELECT id, name, color, created_at FROM portfolios
     WHERE user_id = ? AND deleted_at IS NULL
@@ -534,7 +534,7 @@ function loginResponse(user) {
     id: user.id,
     username: user.username,
     email: user.email,
-    token: newSession(user.id),
+    token,
     portfolios,
     settings: settings ? JSON.parse(settings.data_source ? JSON.stringify({
       data_source: settings.data_source,
@@ -548,7 +548,30 @@ function loginResponse(user) {
 app.post('/api/users/logout', (req, res) => {
   const token = bearerToken(req);
   if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  res.clearCookie(SESSION_COOKIE, sessionCookieOptions);
   res.json({ ok: true });
+});
+
+// "Stay logged in": an HttpOnly cookie holds the session token across reloads, so no
+// script can read it from storage. It is sent to /api/session only (Path) and never from
+// another site (SameSite); every other route keeps using the bearer token.
+const SESSION_COOKIE = 'pp_session';
+const sessionCookieOptions = { path: '/api/session', httpOnly: true, sameSite: 'strict', secure: APP_BASE_URL.startsWith('https:') };
+
+// POST — remember the session of this bearer token
+app.post('/api/session', requireLogin, (req, res) => {
+  res.cookie(SESSION_COOKIE, bearerToken(req), { ...sessionCookieOptions, maxAge: 30 * 86400_000 });
+  res.json({ ok: true });
+});
+
+// GET — same answer as a login, or { user: null } when there is nothing to resume
+app.get('/api/session', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const token = req.headers.cookie?.match(/(?:^|;\s*)pp_session=([0-9a-f]{64})(?:;|$)/)?.[1];
+  const user  = token && db.prepare(`SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+    WHERE s.token = ? AND s.created_at >= datetime('now', ?)`).get(token, SESSION_TTL);
+  if (token && !user) res.clearCookie(SESSION_COOKIE, sessionCookieOptions);
+  res.json({ user: user ? loginResponse(user, token) : null });
 });
 
 // GET/PUT /api/users/me  — own profile (username, email)
@@ -1116,7 +1139,9 @@ app.get('/api/users/:userId/settings', requireSelf, (req, res) => {
 });
 
 app.put('/api/users/:userId/settings', requireSelf, (req, res) => {
-  const { data_source, api_keys, display_ccy } = req.body;
+  // Fields the request leaves out keep their value
+  const old = db.prepare('SELECT data_source, api_keys, display_ccy FROM settings WHERE user_id=?').get(req.params.userId);
+  const { data_source = old?.data_source, api_keys, display_ccy = old?.display_ccy } = req.body;
   db.prepare(`
     INSERT INTO settings (user_id, data_source, api_keys, display_ccy, updated_at)
     VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
@@ -1125,7 +1150,8 @@ app.put('/api/users/:userId/settings', requireSelf, (req, res) => {
       api_keys=excluded.api_keys,
       display_ccy=excluded.display_ccy,
       updated_at=CURRENT_TIMESTAMP
-  `).run(req.params.userId, data_source||'yahoo', JSON.stringify(api_keys||{}), display_ccy||'USD');
+  `).run(req.params.userId, data_source||'yahoo',
+    api_keys ? JSON.stringify(api_keys) : old?.api_keys ?? '{}', display_ccy||'USD');
   res.json({ ok: true });
 });
 

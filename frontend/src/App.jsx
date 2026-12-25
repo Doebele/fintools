@@ -11,13 +11,14 @@ import {
   User, Lock, Eye, EyeOff, Trash2, Edit2, X, AlertCircle, AlertTriangle,
   ChevronLeft, Search, TrendingUp, FileDown, Upload, FileUp,
   CalendarDays, Target, PieChart, ArrowLeftRight,
-  Gauge, Armchair, Info, Clock, FileText, Sun, Moon, Globe,
+  Info, Clock, FileText,
   Pin, PinOff, KeyRound,
 } from "./icons.jsx";
 import { CircleFlag } from "react-circle-flags";
 import { CorrelationMatrix, MonteCarlo, RebalancingAssistant, DividendCalendar } from "./Analytics.jsx";
 import InstrumentDetail from "./InstrumentDetail.jsx";
 import Overview from "./Overview.jsx";
+import CommandPalette from "./CommandPalette.jsx";
 import {
   buildLedger, sumBySymbol, valueLot, priceToUSD, txAmountUSD, computeSeries, computeInstrumentSeries,
   periodSummary, periodDates, periodStart, withLiveQuotes, checkData, PERIOD_HISTORY_RANGE,
@@ -25,8 +26,6 @@ import {
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { useTranslation, I18nextProvider } from "react-i18next";
 import i18n from "./i18n/index.js";
-import deFlagUrl from "round-flag-icons/flags/de.svg?url";
-import gbFlagUrl from "round-flag-icons/flags/gb.svg?url";
 
 
 // ─── Theme ───────────────────────────────────────────────────────────────────
@@ -50,6 +49,7 @@ const THEME = {
   serif:    "var(--font-serif)",
 };
 
+const SEARCH_KEYS = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl+K";
 const RAIL_COLLAPSED = 52;
 const RAIL_EXPANDED  = 224;
 
@@ -256,7 +256,7 @@ function useGlobalStyles() {
         padding: 8px 8px 8px; display: flex; flex-direction: column; gap: 6px;
       }
       /* ── Segment-Schalter (Dichte, Sprache, Theme, App-Wechsel) ── */
-      .rail-density-row, .rail-theme-row { display: flex; gap: 0; padding: 0; background: transparent; }
+      .rail-density-row { display: flex; gap: 0; padding: 0; background: transparent; }
       .rail-density-btn {
         flex: 1; display: flex; align-items: center; justify-content: center;
         gap: 5px; padding: 5px 8px; border-radius: 0; border: 1px solid var(--border);
@@ -315,6 +315,17 @@ function useGlobalStyles() {
         .overview-main { padding: 16px 14px; }
         .overview-kpis > div { padding: 14px; }
       }
+      /* ── Command palette (⌘K) ── */
+      .dialog-backdrop.palette-backdrop { align-items: flex-start; padding-top: 12vh; }
+      .palette { width: min(560px, calc(100vw - 24px)); overflow: hidden; }
+      .palette-field { display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--border); color: var(--fg-3); }
+      .palette-field input { flex: 1; min-width: 0; height: 50px; border: none; outline: none; background: transparent;
+        color: var(--fg-1); font-family: inherit; font-size: 15px; }
+      .palette-list { max-height: min(420px, 60vh); overflow-y: auto; padding-bottom: 8px; }
+      .palette-row { display: flex; align-items: center; gap: 10px; padding: 9px 16px; cursor: pointer; font-size: 13px; color: var(--fg-1); }
+      .palette-row > svg { color: var(--fg-3); flex-shrink: 0; }
+      .palette-row[aria-selected="true"] { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--fg-1); }
+      .palette-hint { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg-3); }
       /* ── User account row ── */
       .rail-user {
         display: flex; align-items: center; gap: 9px;
@@ -418,7 +429,7 @@ function useDisplayMode() {
 
 // ─── API Helpers ─────────────────────────────────────────────────────────────
 const BASE = "/api";
-let _token = null;   // session token from login/register; not persisted, so a reload means re-login
+let _token = null;   // session token; kept in memory only, a reload gets it back through the HttpOnly cookie (/session)
 const authHeaders = () => _token ? { Authorization: `Bearer ${_token}` } : {};
 
 async function apiFetch(path, opts = {}) {
@@ -468,6 +479,9 @@ const userApi = {
   passkeyLoginVerify:    (credential)               =>
     apiFetch("/passkeys/login/verify", { method:"POST", body: JSON.stringify({ credential }) }).then(keepToken),
   login:    (username, pin)   => apiFetch("/users/login",       { method:"POST", body: JSON.stringify({ username, pin }) }).then(keepToken),
+  // "Stay logged in": the cookie is only ever sent to /api/session, everything else uses the token
+  remember: ()                => apiFetch("/session", { method:"POST" }).catch(() => {}),
+  restore:  ()                => apiFetch("/session").then(d => d.user ? keepToken(d.user) : null),
   // apiFetch builds its headers synchronously, so clearing the token right after the call is safe
   logout:   ()                => { const p = apiFetch("/users/logout", { method:"POST" }); _token = null; return p.catch(() => {}); },
   portfolios: (uid)           => apiFetch(`/users/${uid}/portfolios`),
@@ -927,6 +941,12 @@ function LoginScreen({ onLogin, onEtfMode }) {
   const [sent,         setSent]         = useState(false);   // forgot: link requested → hide the form
   const [linkInvalid,  setLinkInvalid]  = useState(false);   // reset: token rejected → offer a new link
   const [disclaimerOk, setDisclaimerOk] = useState(false);
+  const [stay,         setStay]         = useState(() => localStorage.getItem("pp-stay") !== "0");   // stay logged in
+  const finish = async (user) => {
+    localStorage.setItem("pp-stay", stay ? "1" : "0");
+    if (stay) await userApi.remember();
+    onLogin(user);
+  };
   // Registration is invite-only: offer it only to invite links, or on an empty DB (first account)
   const [canRegister,  setCanRegister]  = useState(!!start.invite);
   useEffect(() => {
@@ -962,7 +982,7 @@ function LoginScreen({ onLogin, onEtfMode }) {
         setInfo(t("auth.resetDone"));
       } else {
         if (mode === "register") await userApi.register(username.trim(), pin, email.trim(), invite);
-        onLogin(await userApi.login(username.trim(), pin));
+        await finish(await userApi.login(username.trim(), pin));
       }
     } catch(e) {
       setError(authError(t, e));
@@ -977,7 +997,7 @@ function LoginScreen({ onLogin, onEtfMode }) {
     try {
       const optionsJSON = await userApi.passkeyLoginOptions();
       const credential  = await startAuthentication({ optionsJSON });
-      onLogin(await userApi.passkeyLoginVerify(credential));
+      await finish(await userApi.passkeyLoginVerify(credential));
     } catch(e) {
       if (e.name !== "NotAllowedError") setError(authError(t, e));   // NotAllowedError = cancelled by the user
     }
@@ -1066,7 +1086,11 @@ function LoginScreen({ onLogin, onEtfMode }) {
         </div>
 
         {mode === "login" && (
-          <div style={{ textAlign:"right", marginTop:8 }}>
+          <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:12, marginTop:10 }}>
+            <label style={{ display:"flex", alignItems:"center", gap:7, fontSize:12, color:THEME.text2, cursor:"pointer" }}>
+              <input type="checkbox" checked={stay} onChange={e => setStay(e.target.checked)} style={{ accentColor:"var(--fg-1)" }}/>
+              {t("auth.stay")}
+            </label>
             <button onClick={() => switchMode("forgot")} style={{ ...linkBtn, fontSize:11, fontWeight:500 }}>
               {t("auth.forgotLink")}
             </button>
@@ -2058,19 +2082,10 @@ function UserModal({ username, portfolioCount, anchorRef, onClose, onLogout, onS
 function Rail({
   open, onToggle,
   user, portfolios, activePortfolioIds, onTogglePortfolio,
-  viewMode, onViewMode,
-  activeTab, onTab,
-  period, onPeriod,
-  onRefresh, fetching,
+  onTab, onSearch,
   onAddPortfolio, onRenamePortfolio, onSettings, onLogout,
-  dataSource,
-  currency, onCurrency,
-  onRecalcFX,
   onImportExport,
   onEtfExplorer,
-  displayMode, onToggleDisplayMode,
-  uiTheme, onToggleTheme,
-  uiLanguage, onChangeLanguage,
 }) {
   const { t } = useTranslation();
   const w = open ? RAIL_EXPANDED : RAIL_COLLAPSED;
@@ -2111,7 +2126,7 @@ function Rail({
             color:THEME.text3, display:"flex", padding:6, borderRadius:0,
             transition:"color 0.15s", flexShrink:0,
             marginLeft: open ? 0 : "auto", marginRight: open ? 0 : "auto" }}
-          title={open ? "Collapse sidebar" : "Expand sidebar"}>
+          title={t(open ? "rail.collapse" : "rail.expand")}>
           <PanelLeft size={18} style={{ transform: open ? "none" : "scaleX(-1)" }}/>
         </button>
       </div>
@@ -2120,7 +2135,7 @@ function Rail({
       <div style={{ flex:1, overflowY:"auto", overflowX:"hidden", padding:"8px 6px" }}>
 
         {/* Portfolios */}
-        <RailSection open={open} label="Portfolios"/>
+        <RailSection open={open} label={t("rail.portfolios")}/>
         {portfolios.map(p => {
           const isActive = activePortfolioIds.includes(p.id);
           return (
@@ -2151,7 +2166,7 @@ function Rail({
                     {p.name}
                   </span>
                   <span
-                    title="Umbenennen"
+                    title={t("rail.rename")}
                     onClick={e => { e.stopPropagation(); onRenamePortfolio(p); }}
                     style={{ color:THEME.text3, flexShrink:0, display:"flex", opacity:0.5,
                       padding:"2px 3px", borderRadius:0,
@@ -2177,99 +2192,26 @@ function Rail({
               background:"transparent", color:THEME.text2, fontSize:12, fontWeight:500,
               fontFamily:THEME.font, cursor:"pointer", marginTop:4,
             }}>
-            <Plus size={13}/> New Portfolio
+            <Plus size={13}/> {t("rail.newPortfolio")}
           </button>
         )}
 
         <Divider/>
 
         {/* Actions */}
-        <RailSection open={open} label="Actions"/>
+        <RailSection open={open} label={t("rail.actions")}/>
+        <RailBtn open={open} icon={<Search size={16}/>} label={`${t("palette.title")} (${SEARCH_KEYS})`} onClick={onSearch}/>
         {/* Add Transaction — dashed pill, same style as New Portfolio but blue */}
         <RailBtn open={open} icon={<Plus size={16}/>} label={t("rail.addTransaction")}
           color={THEME.text1} onClick={() => onTab("_addtx")}/>
-        {onRecalcFX && (
-          <RailBtn open={open} icon={<span style={{fontSize:12}}>⟳$</span>} label="Recalc FX Costs"
-            onClick={onRecalcFX}
-            color={THEME.yellow ?? "#fbbf24"}/>
-        )}
         <RailBtn open={open} icon={<FileDown size={16}/>} label={t("rail.importExport")}
           onClick={onImportExport}/>
 
-
-
       </div>  {/* end scrollable body */}
-
-      {/* ─── Bottom: Currency + Account (pinned) ──────────────── */}
-      <div style={{ borderTop:`1px solid ${THEME.border}`, padding:"4px 0 8px", flexShrink:0 }}>
-          {/* Currency */}
-          {open && <div className="label" style={{ padding:"8px 14px 4px" }}>Currency</div>}
-          <div style={{
-            padding:"2px 6px",   // same inset as the portfolio list, so the active bar lines up
-            display:"flex", flexDirection:"column",
-            gap:2, alignItems:"stretch",
-          }}>
-            {Object.keys(CCY_SYM).map(c => {
-              const isActive = currency === c;
-              const code = CCY_FLAG[c];
-              const SIZE = open ? 22 : 16;
-              return (
-                <SidebarTip key={c} label={`${c} — ${CCY_NAME[c]}`} open={open}>
-                <button onClick={() => onCurrency(c)}
-                  className={isActive ? undefined : "ccy-btn"}
-                  style={{
-                    display:"flex", alignItems:"center",
-                    gap: open ? 8 : 0,
-                    padding: open ? "5px 8px" : "5px 0",
-                    border:"none", borderRadius:0,
-                    background: isActive ? "var(--surface-2)" : "transparent",
-                    boxShadow: isActive ? "inset 2px 0 0 var(--fg-1)" : "none",
-                    cursor:"pointer", fontFamily:THEME.font,
-                    transition:"background 0.12s",
-                    width:"100%",
-                    justifyContent: open ? "flex-start" : "center",
-                  }}>
-                  <div className="ccy-flag" style={{
-                    width:SIZE, height:SIZE, borderRadius:"50%",
-                    overflow:"hidden", flexShrink:0,
-                    opacity: isActive ? 1 : 0.4, transition:"opacity 0.12s",
-                    display:"flex", alignItems:"center", justifyContent:"center",
-                  }}>
-                    {code
-                      ? <CircleFlag countryCode={code} width={SIZE} height={SIZE}/>
-                      : <span style={{ fontSize:SIZE*0.6, lineHeight:1 }}>🌐</span>}
-                  </div>
-                  {open && (
-                    <div style={{ display:"flex", alignItems:"baseline", gap:5 }}>
-                      <span className="ccy-label" style={{
-                        fontFamily:THEME.mono, fontSize:11, fontWeight:500,
-                        color: isActive ? THEME.text1 : THEME.text3,
-                      }}>{c}</span>
-                      <span className="ccy-name" style={{
-                        fontSize:10, color: isActive ? THEME.text2 : THEME.text3,
-                      }}>{CCY_NAME[c]}</span>
-                    </div>
-                  )}
-                </button>
-                </SidebarTip>
-              );
-            })}
-          </div>
-
-        <div style={{ height:1, background:"var(--border-2)", margin:"4px 0" }}/>
-
-        {/* Refresh Quotes + Settings — same 8px horizontal padding as ETF rail-footer-section */}
-        <div style={{ padding:"0 8px" }}>
-          <RailBtn open={open} icon={fetching ? <span className="spin" style={{display:"flex"}}><RefreshCw size={16}/></span> : <RefreshCw size={16}/>}
-            label={t("rail.refreshQuotes")} onClick={onRefresh}/>
-          <RailBtn open={open} icon={<Settings size={14}/>} label={t("rail.settings")}
-            onClick={onSettings}/>
-        </div>
-
-      </div>{/* end pinned currency+actions section */}
 
       {/* ── Footer (pinned) ── */}
       <div className="rail-footer-section">
+        <RailBtn open={open} icon={<Settings size={14}/>} label={t("rail.settings")} onClick={onSettings}/>
 
         {/* App switcher: Portfolio Explorer ↔ ETF Screener */}
         {onEtfExplorer && (
@@ -2286,63 +2228,6 @@ function Rail({
             <RailBtn open={false} icon={<TrendingUp size={15}/>} label="ETF" onClick={onEtfExplorer}/>
           )
         )}
-        {/* Compact / Relaxed */}
-        {open ? (
-          <div className="rail-density-row">
-            {[["pro", <Gauge size={13}/>, t("rail.compact")], ["comfort", <Armchair size={13}/>, t("rail.relaxed")]].map(([m, icon, lbl]) => (
-              <button key={m}
-                className={"rail-density-btn" + (displayMode===m ? " active" : "")}
-                onClick={() => onToggleDisplayMode && onToggleDisplayMode(m)}
-                title={m==="pro" ? "Compact — maximum information density" : "Comfort — larger text (WCAG AA)"}>
-                {icon}<span>{lbl}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <RailBtn open={false}
-            icon={displayMode==="comfort" ? <Armchair size={15}/> : <Gauge size={15}/>}
-            label={displayMode==="comfort" ? t("rail.relaxed") : t("rail.compact")}
-            onClick={() => onToggleDisplayMode && onToggleDisplayMode()}/>
-        )}
-
-        {/* DE / EN */}
-        {open ? (
-          <div className="rail-theme-row">
-            {[["de", deFlagUrl, "DE"], ["en", gbFlagUrl, "EN"]].map(([lang, flag, lbl]) => (
-              <button key={lang}
-                className={"rail-density-btn" + (uiLanguage===lang ? " active" : "")}
-                onClick={() => onChangeLanguage && onChangeLanguage(lang)}
-                title={lang==="de" ? t("rail.langDe") : t("rail.langEn")}>
-                <img src={flag} width={13} height={13} style={{ borderRadius:"50%", flexShrink:0 }} alt={lbl}/>
-                <span>{lbl}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <RailBtn open={false} icon={<Globe size={15}/>}
-            label={uiLanguage.toUpperCase()}
-            onClick={() => onChangeLanguage && onChangeLanguage(uiLanguage==="de" ? "en" : "de")}/>
-        )}
-
-        {/* Light / Dark */}
-        {open ? (
-          <div className="rail-theme-row">
-            {[["light", <Sun size={13}/>, t("rail.lightMode")], ["dark", <Moon size={13}/>, t("rail.darkMode")]].map(([th, icon, lbl]) => (
-              <button key={th}
-                className={"rail-density-btn" + (uiTheme===th ? " active" : "")}
-                onClick={() => onToggleTheme && onToggleTheme()}
-                title={lbl}>
-                {icon}<span>{lbl}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <RailBtn open={false}
-            icon={uiTheme==="dark" ? <Moon size={15}/> : <Sun size={15}/>}
-            label={uiTheme==="dark" ? t("rail.darkMode") : t("rail.lightMode")}
-            onClick={() => onToggleTheme && onToggleTheme()}/>
-        )}
-
         {/* User account row */}
         {user && (
           <div ref={userBtnRef}
@@ -5973,7 +5858,8 @@ const AI_PROVIDERS = [
 
 function SettingsModal({ onClose, dataSource, setDataSource, avApiKey, setAvApiKey, onSave, avUsage,
   aiProvider, setAiProvider, aiEndpoint, setAiEndpoint, aiModel, setAiModel, aiApiKey, setAiApiKey,
-  aiProfiles, setAiProfiles, userId, focus, onProfileSaved }) {
+  aiProfiles, setAiProfiles, userId, focus, onProfileSaved,
+  theme, onTheme, language, onLanguage, density, onDensity, currency, onCurrency, onRecalcFX }) {
   const { t } = useTranslation();
   const used = avUsage?.today ?? 0;
   const limit = 25;
@@ -6035,7 +5921,24 @@ function SettingsModal({ onClose, dataSource, setDataSource, avApiKey, setAvApiK
   return (
     <Modal title={t("settings.title")} onClose={onClose}>
       <div style={{ display:"flex", flexDirection:"column", gap:18 }}>
-        <div>
+        {/* Display: applies at once, no save needed */}
+        {[
+          ["settings.theme",    theme,    onTheme,    [["light", t("rail.lightMode")], ["dark", t("rail.darkMode")]]],
+          ["settings.language", language, onLanguage, [["de", t("rail.langDe")], ["en", t("rail.langEn")]]],
+          ["settings.density",  density,  onDensity,  [["pro", t("rail.compact")], ["comfort", t("rail.relaxed")]]],
+          ["settings.currency", currency, onCurrency, Object.keys(CCY_SYM).map(c => [c, c])],
+        ].filter(([, , set]) => set).map(([label, value, set, options]) => (
+          <div key={label}>
+            <FLabel>{t(label)}</FLabel>
+            <div className="rail-density-row" style={{ marginTop:6 }}>
+              {options.map(([key, text]) => (
+                <button key={key} onClick={() => set(key)} aria-pressed={value === key}
+                  className={"rail-density-btn" + (value === key ? " active" : "")} style={{ padding:"7px 0", fontSize:12 }}>{text}</button>
+              ))}
+            </div>
+          </div>
+        ))}
+        <div style={{ borderTop:`1px solid ${THEME.border}`, paddingTop:16 }}>
           <FLabel>{t("settings.quoteSource")}</FLabel>
           <div style={{ display:"flex", gap:8, marginTop:6 }}>
             {[["yahoo","Yahoo Finance"],["alphavantage","Alpha Vantage"]].map(([val,label]) => (
@@ -6149,6 +6052,14 @@ function SettingsModal({ onClose, dataSource, setDataSource, avApiKey, setAvApiK
         </div>
 
         <button onClick={onSave} className="btn primary" style={{ width:"100%", padding:"8px 0" }}>{t("settings.save")}</button>
+
+        {onRecalcFX && (
+          <div style={{ borderTop:`1px solid ${THEME.border}`, paddingTop:16 }}>
+            <FLabel>{t("settings.recalcFx")}</FLabel>
+            <div style={{ fontSize:12, color:THEME.text2, lineHeight:1.5, margin:"4px 0 10px" }}>{t("settings.recalcFxText")}</div>
+            <button className="btn" onClick={onRecalcFX}>{t("settings.recalcFxRun")}</button>
+          </div>
+        )}
 
         {userId && <AccountSettings focus={focus} onProfileSaved={onProfileSaved}/>}
       </div>
@@ -6888,10 +6799,7 @@ function DeleteEtfModal({ etf, onConfirm, onCancel }) {
 function EtfRail({ open, onToggle, selectedTicker, onSelect, currency, onCurrency,
                    fetching, onRefreshQuotes,
                    user, savedEtfs, onSaveEtf, onRemoveEtf, onSwitchToPortfolio,
-                   onBack, onSignOut, onSettings,
-                   displayMode, onToggleDisplayMode,
-                   uiTheme, onToggleTheme,
-                   uiLanguage, onChangeLanguage }) {
+                   onBack, onSignOut, onSettings }) {
   const { t } = useTranslation();
   const [search,        setSearch]        = useState("");
   const [searching,     setSearching]     = useState(false);
@@ -7425,65 +7333,6 @@ function EtfRail({ open, onToggle, selectedTicker, onSelect, currency, onCurrenc
             onClick={onBack} color={THEME.accent}/>
         )}
 
-        {/* Compact / Relaxed */}
-        {onToggleDisplayMode && (
-          open ? (
-            <div className="rail-density-row">
-              {[["pro", <Gauge size={13}/>, t("rail.compact")], ["comfort", <Armchair size={13}/>, t("rail.relaxed")]].map(([m, icon, lbl]) => (
-                <button key={m}
-                  className={"rail-density-btn" + (displayMode===m ? " active" : "")}
-                  onClick={() => onToggleDisplayMode && onToggleDisplayMode(m)}
-                  title={m==="pro" ? "Compact — maximum information density" : "Comfort — larger text (WCAG AA)"}>
-                  {icon}<span>{lbl}</span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <RailBtn open={false}
-              icon={displayMode==="comfort" ? <Armchair size={15}/> : <Gauge size={15}/>}
-              label={displayMode==="comfort" ? t("rail.relaxed") : t("rail.compact")}
-              onClick={() => onToggleDisplayMode && onToggleDisplayMode()}/>
-          )
-        )}
-
-        {/* DE / EN */}
-        {open ? (
-          <div className="rail-theme-row">
-            {[["de", deFlagUrl, "DE"], ["en", gbFlagUrl, "EN"]].map(([lang, flag, lbl]) => (
-              <button key={lang}
-                className={"rail-density-btn" + ((uiLanguage||"en")===lang ? " active" : "")}
-                onClick={() => onChangeLanguage && onChangeLanguage(lang)}
-                title={lang==="de" ? t("rail.langDe") : t("rail.langEn")}>
-                <img src={flag} width={13} height={13} style={{ borderRadius:"50%", flexShrink:0 }} alt={lbl}/>
-                <span>{lbl}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <RailBtn open={false} icon={<Globe size={15}/>}
-            label={(uiLanguage||"en").toUpperCase()}
-            onClick={() => onChangeLanguage && onChangeLanguage((uiLanguage||"en")==="de" ? "en" : "de")}/>
-        )}
-
-        {/* Light / Dark */}
-        {open ? (
-          <div className="rail-theme-row">
-            {[["light", <Sun size={13}/>, t("rail.lightMode")], ["dark", <Moon size={13}/>, t("rail.darkMode")]].map(([th, icon, lbl]) => (
-              <button key={th}
-                className={"rail-density-btn" + ((uiTheme||"dark")===th ? " active" : "")}
-                onClick={() => onToggleTheme && onToggleTheme()}
-                title={lbl}>
-                {icon}<span>{lbl}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <RailBtn open={false}
-            icon={(uiTheme||"dark")==="dark" ? <Moon size={15}/> : <Sun size={15}/>}
-            label={(uiTheme||"dark")==="dark" ? t("rail.darkMode") : t("rail.lightMode")}
-            onClick={() => onToggleTheme && onToggleTheme()}/>
-        )}
-
         {/* User account row — same as Portfolio Rail */}
         {user && (
           <div ref={userBtnRef}
@@ -7872,10 +7721,7 @@ function EtfHoldingsTable({ holdings, quotes, currency, rates,
 // ── ETF Explorer main component ───────────────────────────────────────────────
 function EtfExplorer({ onBack, user, savedEtfs: initialSavedEtfs, onLogin, onSwitchToPortfolio, onSignOut,
                        onSettings,
-                       displayMode, onToggleDisplayMode,
-                       railOpen, onToggleRail,
-                       uiTheme, onToggleTheme,
-                       uiLanguage, onChangeLanguage }) {
+                       railOpen, onToggleRail }) {
   useGlobalStyles();
   const { t } = useTranslation();
 
@@ -8075,10 +7921,6 @@ function EtfExplorer({ onBack, user, savedEtfs: initialSavedEtfs, onLogin, onSwi
         onBack={onBack}
         onSignOut={onSignOut || (onSwitchToPortfolio ? () => { onBack(); } : null)}
         onSettings={onSettings}
-        displayMode={displayMode}
-        onToggleDisplayMode={onToggleDisplayMode}
-        uiTheme={uiTheme} onToggleTheme={onToggleTheme}
-        uiLanguage={uiLanguage} onChangeLanguage={onChangeLanguage}
       />
 
       <div style={{ flex:1, display:"flex", flexDirection:"column",
@@ -8635,7 +8477,7 @@ function HistoricCoursesView({ currency: defaultCurrency }) {
 export default function App() {
   useGlobalStyles();
   const { t } = useTranslation();
-  const { mode: displayMode, setMode: setDisplayMode, toggle: toggleDisplayMode } = useDisplayMode();
+  const { mode: displayMode, setMode: setDisplayMode } = useDisplayMode();
   // ── Auth state ────────────────────────────────────────────────────────────
   const [user,       setUser]       = useState(null);
   const [portfolios, setPortfolios] = useState([]);  // all user's portfolios
@@ -8661,7 +8503,8 @@ export default function App() {
   const [period,     setPeriod]     = useState("Intraday");
   const [currency,   setCurrency]   = useState("USD");
   const [colorMode,  setColorMode]  = useState("market");
-  const [showAddTx,  setShowAddTx]  = useState(false);
+  const [addTxFor,   setAddTxFor]   = useState(null);   // null = closed, {} = empty form, { symbol, … } = prefilled
+  const [showPalette, setShowPalette] = useState(false);
   const [editTx,     setEditTx]     = useState(null); // {portfolioId, tx}
   const [editPlan,   setEditPlan]   = useState(null); // plan object
   const [showAddPort,setShowAddPort]= useState(false);
@@ -8707,7 +8550,6 @@ export default function App() {
     document.body.setAttribute("data-theme", uiTheme);
     localStorage.setItem("pp-theme", uiTheme);
   }, [uiTheme]);
-  const toggleTheme = useCallback(() => setUiTheme(t => t === "dark" ? "light" : "dark"), []);
 
   const [uiLanguage, setUiLanguage] = useState(() => localStorage.getItem("pp-lang") || "en");
   const changeLanguage = useCallback(async (lang) => {
@@ -8740,9 +8582,9 @@ export default function App() {
     }
   }, []);
 
-  const handleLogin = useCallback(async (userData) => {
+  const handleLogin = useCallback(async (userData, restored = false) => {
     setUser(userData);
-    setEmailReminder(!userData.email);   // no email = no password recovery
+    if (!restored) setEmailReminder(!userData.email);   // no email = no password recovery
     etfApi.list(userData.id).then(res => setSavedEtfs(res.etfs || [])).catch(()=>{});
     const ports = userData.portfolios ?? [];
     setPortfolios(ports);
@@ -8767,9 +8609,24 @@ export default function App() {
     avApi.usage().then(setAvUsage).catch(() => {});
   }, []);
 
+  // Reload with "stay logged in": the cookie brings the session back. Links from mails
+  // (reset, forgot, invite) go to the login screen instead.
+  const [restoring, setRestoring] = useState(() =>
+    location.pathname === "/" && !location.search && (!location.hash || location.hash.startsWith("#/")));
+  useEffect(() => {
+    if (!restoring) return;
+    userApi.restore().then(u => { if (u) handleLogin(u, true); }).catch(() => {}).finally(() => setRestoring(false));
+  }, []); // eslint-disable-line
+
+  // Kept on the server at once, otherwise the next reload would bring the old one back
+  const chooseCurrency = useCallback((c) => {
+    setCurrency(c);
+    if (user) userApi.saveSettings(user.id, { display_ccy: c }).catch(() => {});
+  }, [user]);
+
   const handleLogout = () => {
     userApi.logout();
-    setUser(null); setPortfolios([]); setInitialized(false);
+    setUser(null); setPortfolios([]); setSavedEtfs([]); setInitialized(false);
     setAllTransactions({}); setAllSavingsPlans({}); setQuotes({});
     setActivePortfolioIds([]);
     setDetailSymbol(null); setActiveTab("overview");   // the next login starts on the overview
@@ -8956,10 +8813,10 @@ export default function App() {
   }, [portfolios]);
 
   const handleRecalcFX = useCallback(async () => {
-    if (!confirm("This will recalculate price_usd for all non-USD transactions using historical FX rates. Continue?")) return;
+    if (!confirm(t("settings.recalcFxConfirm"))) return;
     try {
       const result = await txApi.recalcFX();
-      alert(`FX Recalculation complete:\nFixed: ${result.fixed}\nSkipped (already correct): ${result.skipped}\nFailed: ${result.failed}`);
+      alert(t("settings.recalcFxDone", result));
       // Reload all transactions
       const updated = {};
       for (const p of portfolios) {
@@ -8967,9 +8824,9 @@ export default function App() {
       }
       setAllTransactions(updated);
     } catch(e) {
-      alert("Recalculation failed: " + e.message);
+      alert(`${t("common.error")}: ${e.message}`);
     }
-  }, [portfolios]);
+  }, [portfolios, t]);
 
   // ── Add Transaction handler ───────────────────────────────────────────────
   const handleAddTx = useCallback(async (portfolioId, txData) => {
@@ -9094,7 +8951,7 @@ export default function App() {
 
   // ── Tab handler — also normalises viewMode when switching tabs ─────────────
   const handleTab = useCallback((tab) => {
-    if (tab === "_addtx") { setShowAddTx(true); return; }
+    if (tab === "_addtx") { setAddTxFor({}); return; }
     setDetailSymbol(null);
     setActiveTab(tab);
     setViewMode(prev => viewModeFor(tab, prev));
@@ -9129,7 +8986,61 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
+  // ── Command palette ────────────────────────────────────────────────────────
+  const paletteReady = !!user && initialized && !etfMode;
+  useEffect(() => {
+    if (!paletteReady) return;
+    const onKey = e => {
+      if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      e.preventDefault();
+      // Not on top of an open dialog, its input would be lost
+      setShowPalette(open => !open && !document.querySelector(".dialog-backdrop"));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [paletteReady]);
+  const paletteEntries = useMemo(() => {
+    if (!showPalette) return [];
+    const nameOf = Object.fromEntries(activeTxs.map(tx => [tx.symbol, tx.name]));
+    const held = [...aggregatedNodes].sort((a, b) => b.valueUSD - a.valueUSD).map(n => n.symbol);
+    const symbols = [...held, ...Object.keys(nameOf).filter(s => !held.includes(s))];
+    const label = sym => { const name = quotes[sym]?.shortName ?? nameOf[sym] ?? ""; return name === sym ? "" : name; };
+    return [
+      { id:"tx", group:"actions", icon:<Plus size={15}/>, label:t("rail.addTransaction"), keywords:t("palette.txWords"), run:() => setAddTxFor({}) },
+      ...symbols.map((sym, i) => ({ id:`s-${sym}`, group:"positions", icon:<BarChart2 size={15}/>, label:sym,
+        hint:label(sym), onlySearched:i >= 5, run:() => openDetail(sym) })),
+      ...AREAS.flatMap(a => a.views.map(v => ({ id:`v-${v.key}`, group:"views", icon:<a.icon size={15}/>,
+        label:t(v.label ?? "nav.overview"), hint:v.label ? t(`nav.${a.key}`) : "", onlySearched:v !== a.views[0], run:() => handleTab(v.key) }))),
+      ...symbols.map(sym => ({ id:`b-${sym}`, group:"actions", icon:<Plus size={15}/>, label:t("palette.buy", { symbol:sym }),
+        hint:label(sym), keywords:t("palette.txWords"), onlySearched:true,
+        run:() => setAddTxFor({ symbol:sym, name:label(sym), currency:quotes[sym]?.currency }) })),
+      { id:"import", group:"actions", icon:<FileDown size={15}/>, label:t("rail.importExport"), run:() => setShowImportExport(true) },
+      { id:"refresh", group:"actions", icon:<RefreshCw size={15}/>, label:t("rail.refreshQuotes"), onlySearched:true, run:handleRefresh },
+      { id:"settings", group:"actions", icon:<Settings size={15}/>, label:t("rail.settings"), keywords:t("palette.settingsWords"), run:() => setShowSettings(true) },
+      { id:"etf", group:"actions", icon:<TrendingUp size={15}/>, label:"ETF Screener", onlySearched:true, run:() => setEtfMode(true) },
+    ];
+  }, [showPalette, aggregatedNodes, activeTxs, quotes, t, openDetail, handleTab, handleRefresh]);
+
+  const settingsModal = showSettings && (
+    <SettingsModal onClose={() => { setShowSettings(false); setSettingsFocus(null); }}
+      dataSource={dataSource} setDataSource={setDataSource}
+      avApiKey={avApiKey} setAvApiKey={setAvApiKey}
+      onSave={handleSaveSettings} avUsage={avUsage}
+      theme={uiTheme} onTheme={setUiTheme} language={uiLanguage} onLanguage={changeLanguage}
+      density={displayMode} onDensity={setDisplayMode} currency={currency} onCurrency={user ? chooseCurrency : null}
+      onRecalcFX={user ? handleRecalcFX : null}
+      aiProvider={aiProvider}   setAiProvider={setAiProvider}
+      aiEndpoint={aiEndpoint}   setAiEndpoint={setAiEndpoint}
+      aiModel={aiModel}         setAiModel={setAiModel}
+      aiApiKey={aiApiKey}       setAiApiKey={setAiApiKey}
+      aiProfiles={aiProfiles}   setAiProfiles={setAiProfiles}
+      focus={settingsFocus}
+      onProfileSaved={u => setUser(prev => ({ ...prev, username: u.username, email: u.email }))}
+      userId={user?.id}/>
+  );
+
   // ── Render ─────────────────────────────────────────────────────────────────
+  if (restoring) return <div style={{ height:"100%", background:THEME.bg }}/>;
   if (etfMode) return (
     <>
       <EtfExplorer
@@ -9141,39 +9052,12 @@ export default function App() {
           handleLogin(loggedIn);
         }}
         onSwitchToPortfolio={() => setEtfMode(false)}
-        onSignOut={user ? () => { userApi.logout(); setUser(null); setPortfolios([]); setSavedEtfs([]); setEtfMode(false); } : null}
+        onSignOut={user ? () => { handleLogout(); setEtfMode(false); } : null}
         onSettings={() => setShowSettings(true)}
-        displayMode={displayMode}
-        onToggleDisplayMode={(m) => typeof m==="string" ? setDisplayMode(m) : toggleDisplayMode()}
         railOpen={railOpen}
         onToggleRail={() => setRailOpen(v => !v)}
-        uiTheme={uiTheme}
-        onToggleTheme={toggleTheme}
-        uiLanguage={uiLanguage}
-        onChangeLanguage={changeLanguage}
       />
-      {showSettings && (
-        <SettingsModal onClose={() => { setShowSettings(false); setSettingsFocus(null); }}
-          dataSource={dataSource} setDataSource={setDataSource}
-          avApiKey={avApiKey} setAvApiKey={setAvApiKey}
-          onSave={async () => {
-            try {
-              if (user) await userApi.saveSettings(user.id, {
-                data_source: dataSource,
-                api_keys: { alphavantage: avApiKey, ai: aiSettings },
-                display_ccy: currency,
-              });
-              setShowSettings(false);
-            } catch(e) {}
-          }}
-          avUsage={avUsage}
-          aiProvider={aiProvider}   setAiProvider={setAiProvider}
-          aiEndpoint={aiEndpoint}   setAiEndpoint={setAiEndpoint}
-          aiModel={aiModel}         setAiModel={setAiModel}
-          aiApiKey={aiApiKey}       setAiApiKey={setAiApiKey}
-          aiProfiles={aiProfiles}   setAiProfiles={setAiProfiles}
-          userId={user?.id}/>
-      )}
+      {settingsModal}
     </>
   );
   if (!user) return <LoginScreen onLogin={handleLogin} onEtfMode={() => setEtfMode(true)}/>;
@@ -9198,23 +9082,13 @@ export default function App() {
           portfolios={portfolios}
           activePortfolioIds={activePortfolioIds}
           onTogglePortfolio={togglePortfolio}
-          viewMode={viewMode} onViewMode={setViewMode}
-          activeTab={activeTab} onTab={handleTab}
-          period={period} onPeriod={setPeriod}
-          onRefresh={handleRefresh} fetching={!!fetchStatus}
+          onTab={handleTab} onSearch={() => setShowPalette(true)}
           onAddPortfolio={() => setShowAddPort(true)}
           onRenamePortfolio={(p) => setRenamePort(p)}
           onSettings={() => setShowSettings(true)}
           onLogout={handleLogout}
-          dataSource={dataSource}
-          currency={currency} onCurrency={setCurrency}
-          onRecalcFX={handleRecalcFX}
           onImportExport={() => setShowImportExport(true)}
           onEtfExplorer={() => setEtfMode(true)}
-          displayMode={displayMode}
-          onToggleDisplayMode={(m) => typeof m==="string" ? setDisplayMode(m) : toggleDisplayMode()}
-          uiTheme={uiTheme} onToggleTheme={toggleTheme}
-          uiLanguage={uiLanguage} onChangeLanguage={changeLanguage}
         />
 
         {/* ── MAIN CONTENT ───────────────────────────────────────────── */}
@@ -9489,7 +9363,7 @@ export default function App() {
                 fetchHistory={quotesApi.historyMulti} currencyOf={ccys => makeCurrencyOf(quotes, ccys, activeTxs)}
                 fmtVal={fmtVal} fmtPct={fmtPct}
                 onNavigate={handleTab} onOpenSymbol={openDetail} filtered={activePortfolios.length < portfolios.length}
-                onAddTx={() => setShowAddTx(true)} onImport={() => setShowImportExport(true)}/>
+                onAddTx={() => setAddTxFor({})} onImport={() => setShowImportExport(true)}/>
             )}
             {activeTab === "plans" && (
               <div style={{ height:"100%", overflow:"auto", padding:16 }}>
@@ -9500,7 +9374,7 @@ export default function App() {
                       <div style={{ textAlign:"center" }}>
                         <div style={{ fontSize:16, color:THEME.text1, marginBottom:6 }}>{t("overview.noPlans")}</div>
                         <div style={{ fontSize:12, color:THEME.text2, marginBottom:16 }}>{t("overview.noPlansText")}</div>
-                        <button className="btn primary" onClick={() => setShowAddTx(true)}>{t("rail.addTransaction")}</button>
+                        <button className="btn primary" onClick={() => setAddTxFor({})}>{t("rail.addTransaction")}</button>
                       </div>
                     </div>}
               </div>
@@ -9577,9 +9451,11 @@ export default function App() {
             divData={portfolioDivCache[tooltip.data.symbol] ?? globalDivCache.get(tooltip.data.symbol)}/>
         )}
 
+        {showPalette && <CommandPalette entries={paletteEntries} onClose={() => setShowPalette(false)}/>}
+
         {/* ── MODALS ───────────────────────────────────────────────────── */}
-        {showAddTx && (
-          <AddTxModal onClose={() => setShowAddTx(false)} onAdd={handleAddTx}
+        {addTxFor && (
+          <AddTxModal onClose={() => setAddTxFor(null)} initialTx={addTxFor} onAdd={handleAddTx}
             rates={rates} portfolios={activePortfolios}
             defaultPortfolioId={activePortfolioIds[0]}
             onSavePlan={handleSavePlan} userId={user?.id}/>
@@ -9635,20 +9511,7 @@ export default function App() {
             onClose={() => setRenamePort(null)}
             onRename={handleRenamePortfolio}/>
         )}
-        {showSettings && (
-          <SettingsModal onClose={() => { setShowSettings(false); setSettingsFocus(null); }}
-            dataSource={dataSource} setDataSource={setDataSource}
-            avApiKey={avApiKey} setAvApiKey={setAvApiKey}
-            onSave={handleSaveSettings} avUsage={avUsage}
-            aiProvider={aiProvider}   setAiProvider={setAiProvider}
-            aiEndpoint={aiEndpoint}   setAiEndpoint={setAiEndpoint}
-            aiModel={aiModel}         setAiModel={setAiModel}
-            aiApiKey={aiApiKey}       setAiApiKey={setAiApiKey}
-            aiProfiles={aiProfiles}   setAiProfiles={setAiProfiles}
-            focus={settingsFocus}
-            onProfileSaved={u => setUser(prev => ({ ...prev, username: u.username, email: u.email }))}
-            userId={user?.id}/>
-        )}
+        {settingsModal}
         {emailReminder && !showSettings && (
           <EmailReminderModal
             onClose={() => setEmailReminder(false)}

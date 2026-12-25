@@ -29,7 +29,13 @@
     "settings": "Einstellungen",
     "logout": "Abmelden",
     "langDe": "Deutsch",
-    "langEn": "Englisch"
+    "langEn": "Englisch",
+    "newPortfolio": "Neues Portfolio",
+    "portfolios": "Portfolios",
+    "actions": "Aktionen",
+    "collapse": "Seitenleiste einklappen",
+    "expand": "Seitenleiste ausklappen",
+    "rename": "Umbenennen"
   },
   "portfolio": {
     "rename": "Portfolio umbenennen",
@@ -127,7 +133,7 @@
     "hint": "Comdirect, Flatex, …"
   },
   "settings": {
-    "title": "Datenquellen-Einstellungen",
+    "title": "Einstellungen",
     "save": "Einstellungen speichern",
     "testConn": "Verbindung testen",
     "testing": "Teste…",
@@ -146,7 +152,16 @@
     "chooseModel": "— Modell wählen —",
     "modelHint": "„Verbindung testen“ lädt die Modellliste",
     "modelsFound": "{{count}} Modelle verfügbar",
-    "quoteSource": "Kursdatenquelle"
+    "quoteSource": "Kursdatenquelle",
+    "theme": "Darstellung",
+    "language": "Sprache",
+    "density": "Größe",
+    "currency": "Anzeigewährung",
+    "recalcFx": "Wechselkurse der Buchungen",
+    "recalcFxText": "Rechnet den Dollarwert aller Buchungen in anderen Währungen mit dem Kurs des Kauftags neu.",
+    "recalcFxRun": "Neu berechnen",
+    "recalcFxConfirm": "Den Dollarwert aller Buchungen in anderen Währungen mit historischen Wechselkursen neu berechnen?",
+    "recalcFxDone": "Neu berechnet: {{fixed}}\nSchon richtig: {{skipped}}\nFehlgeschlagen: {{failed}}"
   },
   "tips": {
     "noSymbolFound": "Kein Symbol für diese ISIN gefunden",
@@ -287,7 +302,8 @@
     "passkeyLogin": "Mit Passkey anmelden",
     "err_pkLogin": "Der Passkey wurde nicht akzeptiert.",
     "err_pkReg": "Der Passkey konnte nicht bestätigt werden. Bitte erneut versuchen.",
-    "err_pkDup": "Dieses Gerät hat schon einen Passkey für dein Konto."
+    "err_pkDup": "Dieses Gerät hat schon einen Passkey für dein Konto.",
+    "stay": "Angemeldet bleiben"
   },
   "profile": {
     "title": "Profil",
@@ -511,5 +527,16 @@
     "emptyText": "Trage deinen ersten Kauf ein oder importiere deine Buchungen. Danach siehst du hier Wert, Rendite und Hinweise.",
     "noPlans": "Noch keine Sparpläne",
     "noPlansText": "Einen Sparplan legst du beim Hinzufügen einer Transaktion an."
+  },
+  "palette": {
+    "title": "Suche",
+    "placeholder": "Position, Ansicht oder Aktion suchen",
+    "positions": "Positionen",
+    "views": "Ansichten",
+    "actions": "Aktionen",
+    "none": "Nichts gefunden",
+    "buy": "Kauf buchen: {{symbol}}",
+    "txWords": "kauf buchen verkauf sparplan neu",
+    "settingsWords": "sprache hell dunkel währung passwort"
   }
 }
