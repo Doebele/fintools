@@ -10,13 +10,14 @@ import {
   RefreshCw, Settings, LogOut, Plus, CheckSquare, Square, Pencil,
   User, Lock, Eye, EyeOff, Trash2, Edit2, X, AlertCircle, AlertTriangle,
   ChevronLeft, Search, TrendingUp, FileDown, Upload, FileUp,
-  GitFork, Sigma, CalendarDays, Target, PieChart, ArrowLeftRight,
+  CalendarDays, Target, PieChart, ArrowLeftRight,
   Gauge, Armchair, Info, Clock, FileText, Sun, Moon, Globe,
   Pin, PinOff, KeyRound,
 } from "./icons.jsx";
 import { CircleFlag } from "react-circle-flags";
 import { CorrelationMatrix, MonteCarlo, RebalancingAssistant, DividendCalendar } from "./Analytics.jsx";
 import InstrumentDetail from "./InstrumentDetail.jsx";
+import Overview from "./Overview.jsx";
 import {
   buildLedger, sumBySymbol, valueLot, priceToUSD, txAmountUSD, computeSeries, computeInstrumentSeries,
   periodSummary, periodDates, periodStart, withLiveQuotes, checkData, PERIOD_HISTORY_RANGE,
@@ -279,6 +280,41 @@ function useGlobalStyles() {
       }
       .app-nav-tab:hover { background: var(--surface-2); color: var(--fg-1); }
       .app-nav-tab.active { background: transparent; color: var(--fg-1); box-shadow: inset 0 -2px 0 var(--fg-1); }
+      /* ── Top bar: areas, the views of the active one, status. Wraps on narrow screens ── */
+      .top-bar { min-height: 52px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; padding: 0 16px;
+        background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0; z-index: 5; }
+      .top-bar nav { display: flex; min-width: 0; }
+      .top-bar .app-nav-tab { min-height: 51px; }
+      .top-bar .rail-density-btn { padding: 5px 12px; }
+      .top-bar .updated { display: flex; align-items: center; gap: 4px; font-size: 9px; color: var(--fg-3); }
+      /* ── Overview (start page) ── */
+      .overview { height: 100%; overflow-y: auto; background: var(--surface); display: grid;
+        grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: minmax(400px, 1fr) auto; }
+      .overview-main { padding: 20px 22px; display: flex; flex-direction: column; min-width: 0; }
+      .overview-side { border-left: 1px solid var(--border); min-width: 0; }
+      .overview-item { width: 100%; display: flex; gap: 10px; padding: 12px 20px; text-align: left; cursor: pointer;
+        background: transparent; border: none; border-top: 1px solid var(--border-2); font-family: inherit; }
+      .overview-item:hover { background: var(--surface-2); }
+      .overview-kpis { grid-column: 1 / -1; border-top: 1px solid var(--border);
+        display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .overview-kpis > div { padding: 16px 22px; border-right: 1px solid var(--border); min-width: 0; }
+      .overview-kpis > div:last-child { border-right: none; }
+      @media (max-width: 900px) {
+        .overview { display: block; }
+        .overview-side { border-left: none; border-top: 1px solid var(--border); padding-bottom: 8px; }
+        .overview-main { min-height: 420px; }
+        .overview-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .overview-kpis > div { border-bottom: 1px solid var(--border-2); }
+        .overview-kpis > div:nth-child(2n) { border-right: none; }
+      }
+      @media (max-width: 640px) {
+        .top-bar { padding: 0 6px; }
+        .top-bar .app-nav-tab { padding: 9px 8px; min-height: 44px; }
+        .top-bar .app-nav-tab svg, .top-bar .updated { display: none; }
+        .top-bar .views { order: 3; width: 100%; overflow-x: auto; padding: 0 6px 8px; }
+        .overview-main { padding: 16px 14px; }
+        .overview-kpis > div { padding: 14px; }
+      }
       /* ── User account row ── */
       .rail-user {
         display: flex; align-items: center; gap: 9px;
@@ -711,6 +747,48 @@ const PERIODS = [
   { key:"2Y",       label:"2Y"  },
   { key:"Max",      label:"Max" },
 ];
+// ── Navigation: four areas, each answering one question, with their views ────
+// `path` is the address after "#/", so every view has its own URL and "back" works.
+const AREAS = [
+  { key:"overview",  icon:LayoutDashboard, views:[{ key:"overview", path:"overview" }] },
+  { key:"positions", icon:List, views:[
+    { key:"transactions", path:"positions",              label:"nav.list" },
+    { key:"holdings",     path:"positions/treemap",      label:"nav.treemap" },
+    { key:"chart",        path:"positions/bars",         label:"nav.barChart" },
+    { key:"historic",     path:"positions/price-search", label:"nav.historicCourses" },
+  ] },
+  { key:"analysis",  icon:TrendingUp, views:[
+    { key:"performance",  path:"analysis",             label:"nav.performance" },
+    { key:"calendar",     path:"analysis/dividends",   label:"nav.dividends" },
+    { key:"correlation",  path:"analysis/correlation", label:"nav.correlation" },
+  ] },
+  { key:"plan",      icon:Target, views:[
+    { key:"rebalance",    path:"plan",               label:"nav.rebalance" },
+    { key:"montecarlo",   path:"plan/monte-carlo",   label:"nav.monteCarlo" },
+    { key:"plans",        path:"plan/savings-plans", label:"nav.savingsPlans" },
+  ] },
+];
+const VIEWS = AREAS.flatMap(a => a.views);
+const areaOf = view => AREAS.find(a => a.views.some(v => v.key === view)) ?? AREAS[0];
+// Only these show the period toolbar and the summary bar
+const PERIOD_VIEWS = ["transactions", "holdings", "chart", "performance"];
+
+const locationHash = ({ etf, view, symbol }) => etf ? "#/etf"
+  : `#/${VIEWS.find(v => v.key === view)?.path ?? "overview"}${symbol ? `?symbol=${encodeURIComponent(symbol)}` : ""}`;
+function parseLocation(hash = location.hash) {
+  const [path, query] = hash.replace(/^#\/?/, "").split("?");
+  return { etf: path === "etf", view: VIEWS.find(v => v.path === path)?.key ?? "overview",
+           symbol: new URLSearchParams(query).get("symbol") };
+}
+
+// Treemap and performance know consolidated|aggregated, bar chart and list single|split
+function viewModeFor(view, prev) {
+  if (!PERIOD_VIEWS.includes(view)) return prev;
+  if (view === "holdings" || view === "performance")
+    return prev === "split" ? "aggregated" : prev === "single" ? "consolidated" : prev;
+  return prev === "split" ? prev : "single";
+}
+
 // Currency a symbol's price series is quoted in. Sold instruments have no live quote,
 // so the history response and finally the transaction itself fill in.
 const makeCurrencyOf = (quotes, currencies, txs) => {
@@ -831,7 +909,9 @@ function LoginScreen({ onLogin, onEtfMode }) {
   });
   // Take token/invite out of the address bar (and history) right away
   useEffect(() => {
-    if (location.pathname !== "/" || location.search || location.hash) history.replaceState(null, "", "/");
+    // "#/…" is a view of the app and is opened after the login
+    const view = location.hash.startsWith("#/") ? location.hash : "";
+    if (location.pathname !== "/" || location.search || location.hash !== view) history.replaceState(null, "", `/${view}`);
   }, []);
 
   const [mode,         setMode]         = useState(start.mode);   // "login" | "register" | "forgot" | "reset"
@@ -8559,12 +8639,13 @@ export default function App() {
   // ── Auth state ────────────────────────────────────────────────────────────
   const [user,       setUser]       = useState(null);
   const [portfolios, setPortfolios] = useState([]);  // all user's portfolios
-  const [etfMode,    setEtfMode]    = useState(false); // ETF Explorer mode
+  const [start] = useState(() => parseLocation());     // view named in the address bar
+  const [etfMode,    setEtfMode]    = useState(start.etf); // ETF Explorer mode
 
   // ── Rail state ────────────────────────────────────────────────────────────
   const [railOpen,          setRailOpen]          = useState(false);
   const [activePortfolioIds,setActivePortfolioIds] = useState([]);  // checked portfolios
-  const [viewMode,          setViewMode]           = useState("aggregated"); // aggregated|consolidated|split
+  const [viewMode,          setViewMode]           = useState(() => viewModeFor(start.view, "aggregated")); // aggregated|consolidated|split
   const [barSubView,        setBarSubView]         = useState("perf"); // perf|size — shared across all bar charts
   const [ansicht,           setAnsicht]            = useState("portfolio"); // portfolio|instruments — performance tab
   // Performance: benchmark / instrument overlay state (lifted so PeriodToolbar can show the picker)
@@ -8574,7 +8655,7 @@ export default function App() {
   const [perfSymbols,       setPerfSymbols]        = useState([]); // allSymbols from PerformanceView
   const [perfSeriesColors,  setPerfSeriesColors]   = useState({}); // { sym → color } from allSeries
   const vergleichRef = useRef(null);
-  const [activeTab,         setActiveTab]          = useState("holdings");
+  const [activeTab,         setActiveTab]          = useState(start.view);   // key of a view in AREAS
 
   // ── UI state ──────────────────────────────────────────────────────────────
   const [period,     setPeriod]     = useState("Intraday");
@@ -8691,12 +8772,15 @@ export default function App() {
     setUser(null); setPortfolios([]); setInitialized(false);
     setAllTransactions({}); setAllSavingsPlans({}); setQuotes({});
     setActivePortfolioIds([]);
+    setDetailSymbol(null); setActiveTab("overview");   // the next login starts on the overview
   };
 
   // ── Active portfolios (checked in rail) ───────────────────────────────────
   const activePortfolios = useMemo(() =>
     portfolios.filter(p => activePortfolioIds.includes(p.id))
   , [portfolios, activePortfolioIds]);
+
+  const activePlans = activePortfolioIds.flatMap(pid => allSavingsPlans[pid] ?? []);
 
   const togglePortfolio = useCallback((id) => {
     setActivePortfolioIds(prev =>
@@ -8991,7 +9075,7 @@ export default function App() {
   }, []);
 
   // ── Instrument detail page (opened from treemap, bar chart, holdings) ──
-  const [detailSymbol, setDetailSymbol] = useState(null);
+  const [detailSymbol, setDetailSymbol] = useState(start.symbol);
   const openDetail = useCallback((sym) => {
     clearTimeout(tooltipTimer.current);
     setTooltip(null);
@@ -9013,23 +9097,36 @@ export default function App() {
     if (tab === "_addtx") { setShowAddTx(true); return; }
     setDetailSymbol(null);
     setActiveTab(tab);
-    // Analytics tabs don't use viewMode
-    if (["correlation","montecarlo","rebalance","calendar"].includes(tab)) return;
-    setViewMode(prev => {
-      const usesConsolidated = tab === "holdings" || tab === "performance";
-      if (usesConsolidated) {
-        // holdings + performance use consolidated|aggregated
-        // map single|split → consolidated|aggregated
-        if (prev === "split")   return "aggregated";
-        if (prev === "single")  return "consolidated";
-        return prev; // consolidated or aggregated stay as-is
-      } else {
-        // chart + transactions use single|split
-        // map consolidated|aggregated → single
-        if (prev === "consolidated" || prev === "aggregated") return "single";
-        return prev;
-      }
-    });
+    setViewMode(prev => viewModeFor(tab, prev));
+  }, []);
+
+  // An area reopens on the view last used in it
+  const lastViewRef = useRef({});
+  useEffect(() => { lastViewRef.current[areaOf(activeTab).key] = activeTab; }, [activeTab]);
+
+  // ── Address bar ↔ view ─────────────────────────────────────────────────────
+  const inApp = etfMode || (!!user && initialized);
+  const urlReady = useRef(false);
+  useEffect(() => {
+    if (!inApp) { urlReady.current = false; return; }
+    const hash = locationHash({ etf:etfMode, view:activeTab, symbol:detailSymbol });
+    // The first entry replaces the address the page was opened with; after "back" it already matches
+    if (location.hash !== hash) history[urlReady.current ? "pushState" : "replaceState"](null, "", hash);
+    urlReady.current = true;
+  }, [inApp, etfMode, activeTab, detailSymbol]);
+  useEffect(() => {
+    const onPop = () => {
+      const { etf, view, symbol } = parseLocation();
+      clearTimeout(tooltipTimer.current);
+      setTooltip(null);
+      setEtfMode(etf);
+      if (etf) return;
+      setActiveTab(view);
+      setDetailSymbol(symbol);
+      setViewMode(prev => viewModeFor(view, prev));
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
   }, []);
 
   // ── Render ─────────────────────────────────────────────────────────────────
@@ -9123,41 +9220,29 @@ export default function App() {
         {/* ── MAIN CONTENT ───────────────────────────────────────────── */}
         <div style={{ flex:1, display:"flex", flexDirection:"column", overflow:"hidden", minWidth:0 }}>
 
-          {/* ── Top tab bar — Views + Analytics (same style as ETF view) ── */}
-          <div style={{ height:52, background:THEME.surface,
-            borderBottom:`1px solid ${THEME.border}`,
-            display:"flex", alignItems:"center", padding:"0 16px",
-            gap:2, flexShrink:0, zIndex:5 }}>
-
-            {/* View tabs */}
-            {[
-              { key:"holdings",     icon:<LayoutDashboard size={14}/>, label:t("nav.treemap")         },
-              { key:"chart",        icon:<BarChart2 size={14}/>,       label:t("nav.barChart")        },
-              { key:"performance",  icon:<TrendingUp  size={14}/>,     label:t("nav.performance")     },
-              { key:"transactions", icon:<List size={14}/>,            label:t("nav.holdings")        },
-              { key:"calendar",     icon:<CalendarDays size={14}/>,    label:t("nav.dividends")       },
-              { key:"historic",     icon:<Clock size={14}/>,           label:t("nav.historicCourses") },
-            ].map(tab => (
-              <button key={tab.key} onClick={() => handleTab(tab.key)}
-                className={"app-nav-tab" + (activeTab===tab.key ? " active" : "")}>
-                {tab.icon}{tab.label}
-              </button>
-            ))}
-
-            {/* Separator */}
-            <div style={{ width:1, height:20, background:THEME.border, margin:"0 6px", flexShrink:0 }}/>
-
-            {/* Analytics tabs */}
-            {[
-              { key:"correlation", icon:<GitFork size={14}/>, label:t("nav.correlation") },
-              { key:"montecarlo",  icon:<Sigma size={14}/>,   label:t("nav.monteCarlo")  },
-              { key:"rebalance",   icon:<Target size={14}/>,  label:t("nav.rebalance")   },
-            ].map(tab => (
-              <button key={tab.key} onClick={() => handleTab(tab.key)}
-                className={"app-nav-tab" + (activeTab===tab.key ? " active" : "")}>
-                {tab.icon}{tab.label}
-              </button>
-            ))}
+          {/* ── Top bar: four areas, then the views of the active one ── */}
+          <div className="top-bar">
+            <nav aria-label={t("nav.areas")}>
+              {AREAS.map(area => {
+                const active = areaOf(activeTab) === area, Icon = area.icon;
+                return (
+                  <button key={area.key} className={"app-nav-tab" + (active ? " active" : "")} aria-current={active ? "page" : undefined}
+                    onClick={() => handleTab(active ? activeTab : lastViewRef.current[area.key] ?? area.views[0].key)}>
+                    <Icon size={14}/>{t(`nav.${area.key}`)}
+                  </button>
+                );
+              })}
+            </nav>
+            {areaOf(activeTab).views.length > 1 && (
+              <nav className="views" aria-label={t("nav.views")}>
+                <div className="rail-density-row">
+                  {areaOf(activeTab).views.map(v => (
+                    <button key={v.key} onClick={() => handleTab(v.key)} aria-current={activeTab === v.key ? "page" : undefined}
+                      className={"rail-density-btn" + (activeTab === v.key ? " active" : "")}>{t(v.label)}</button>
+                  ))}
+                </div>
+              </nav>
+            )}
 
             {/* Spacer + Last Update + Refresh button */}
             <div style={{ marginLeft:"auto", display:"flex", alignItems:"center", gap:6 }}>
@@ -9178,8 +9263,7 @@ export default function App() {
               )}
               {/* Last Update timestamp */}
               {lastUpdated && apiStatus !== "testing" && (
-                <div style={{ fontSize:9, color:THEME.text3,
-                  display:"flex", alignItems:"center", gap:4 }}>
+                <div className="updated">
                   <span style={{ opacity:0.5 }}>Updated</span>
                   <span style={{ fontFamily:THEME.mono, color:THEME.text2, fontWeight:600 }}>
                     {lastUpdated.toLocaleString("de-CH", {
@@ -9194,8 +9278,8 @@ export default function App() {
             </div>
           </div>
 
-          {/* Period toolbar — hide for analytics + standalone tabs */}
-          {!detailSymbol && !["correlation","montecarlo","rebalance","calendar","historic"].includes(activeTab) && (
+          {/* Period toolbar — only where a period applies */}
+          {!detailSymbol && PERIOD_VIEWS.includes(activeTab) && (
             <PeriodToolbar period={period} onPeriod={setPeriod} viewMode={viewMode} onViewMode={setViewMode} activeTab={activeTab} portfolioCount={activePortfolios.length} subView={barSubView} onSubView={setBarSubView} ansicht={ansicht} onAnsicht={setAnsicht}
               extraRight={activeTab === "performance" ? (
                 <div style={{ position:"relative" }} ref={vergleichRef}>
@@ -9265,7 +9349,7 @@ export default function App() {
           )}
 
           {/* Summary bar */}
-          {!detailSymbol && allNodes.length > 0 && !["correlation","montecarlo","rebalance","calendar","historic"].includes(activeTab) && (
+          {!detailSymbol && allNodes.length > 0 && PERIOD_VIEWS.includes(activeTab) && (
             <SummaryBar
               totalValueUSD={totalValueUSD} totalCostUSD={totalCostUSD} realizedUSD={realizedUSD}
               portfolioPerf={portfolioPerf} period={period}
@@ -9274,7 +9358,7 @@ export default function App() {
           )}
 
           {/* Data problems that make the figures wrong */}
-          {!detailSymbol && <DataCheckBar check={dataCheck}/>}
+          {!detailSymbol && activeTab !== "overview" && <DataCheckBar check={dataCheck}/>}
 
           {/* Fetch errors */}
           {Object.keys(fetchErrors).length > 0 && (
@@ -9372,22 +9456,6 @@ export default function App() {
             )}
             {activeTab === "transactions" && viewMode !== "split" && (
               <div style={{ height:"100%", display:"flex", flexDirection:"column", overflow:"hidden", padding:"12px 0 0" }}>
-                {/* Savings plans banner — shown above holdings table */}
-                {(() => {
-                  const allPlans = activePortfolioIds.flatMap(pid => allSavingsPlans[pid] ?? []);
-                  if (allPlans.length === 0) return null;
-                  return (
-                    <div style={{ paddingLeft:16, paddingRight:16, flexShrink:0 }}>
-                      <SavingsPlansSection
-                        plans={allPlans}
-                        portfolios={activePortfolios}
-                        rates={rates}
-                        onEdit={plan => setEditPlan(plan)}
-                        onDelete={handleDeletePlan}
-                        onReprice={handleRepricePlans}/>
-                    </div>
-                  );
-                })()}
                 <TransactionList
                   portfolios={activePortfolios}
                   allTransactions={allTransactions}
@@ -9412,6 +9480,29 @@ export default function App() {
                   onEdit={(pid, tx) => setEditTx({ portfolioId:pid, tx })}
                   period={period} divCache={portfolioDivCache} priceHistory={priceHistory}
                   currency={currency}/>
+              </div>
+            )}
+            {activeTab === "overview" && (
+              <Overview user={user} nodes={aggregatedNodes} activeTxs={activeTxs}
+                quotes={quotes} rates={rates} currency={currency} dividends={portfolioDivCache} dataCheck={dataCheck}
+                totalValueUSD={totalValueUSD} totalCostUSD={totalCostUSD} realizedUSD={realizedUSD}
+                fetchHistory={quotesApi.historyMulti} currencyOf={ccys => makeCurrencyOf(quotes, ccys, activeTxs)}
+                fmtVal={fmtVal} fmtPct={fmtPct}
+                onNavigate={handleTab} onOpenSymbol={openDetail} filtered={activePortfolios.length < portfolios.length}
+                onAddTx={() => setShowAddTx(true)} onImport={() => setShowImportExport(true)}/>
+            )}
+            {activeTab === "plans" && (
+              <div style={{ height:"100%", overflow:"auto", padding:16 }}>
+                {activePlans.length > 0
+                  ? <SavingsPlansSection plans={activePlans} portfolios={activePortfolios} rates={rates}
+                      onEdit={plan => setEditPlan(plan)} onDelete={handleDeletePlan} onReprice={handleRepricePlans}/>
+                  : <div style={{ height:"100%", display:"grid", placeItems:"center" }}>
+                      <div style={{ textAlign:"center" }}>
+                        <div style={{ fontSize:16, color:THEME.text1, marginBottom:6 }}>{t("overview.noPlans")}</div>
+                        <div style={{ fontSize:12, color:THEME.text2, marginBottom:16 }}>{t("overview.noPlansText")}</div>
+                        <button className="btn primary" onClick={() => setShowAddTx(true)}>{t("rail.addTransaction")}</button>
+                      </div>
+                    </div>}
               </div>
             )}
             {activeTab === "correlation" && (

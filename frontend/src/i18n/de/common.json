@@ -8,7 +8,15 @@
     "historicCourses": "Historische Kurse",
     "correlation": "Korrelation",
     "monteCarlo": "Monte Carlo",
-    "rebalance": "Rebalancing"
+    "rebalance": "Rebalancing",
+    "overview": "Übersicht",
+    "positions": "Positionen",
+    "analysis": "Analyse",
+    "plan": "Planen",
+    "list": "Liste",
+    "savingsPlans": "Sparpläne",
+    "areas": "Bereiche",
+    "views": "Ansichten"
   },
   "rail": {
     "lightMode": "Hell",
@@ -469,5 +477,39 @@
   },
   "rebalance": {
     "setTargets": "Lege Zielgewichte fest, um Abweichungen zu sehen"
+  },
+  "overview": {
+    "attention": "Das braucht deine Aufmerksamkeit",
+    "allGood": "Nichts zu tun. Buchungen, Kurse und Gewichtung sind unauffällig.",
+    "lastDay": "am letzten Handelstag",
+    "yourPortfolio": "Dein Portfolio",
+    "world": "MSCI World (URTH)",
+    "historyFailed": "Der Kursverlauf konnte nicht geladen werden.",
+    "period1M": "1 Monat",
+    "period6M": "6 Monate",
+    "periodYTD": "Dieses Jahr",
+    "period1Y": "1 Jahr",
+    "returnYear": "Rendite {{year}}",
+    "returnNote": "ohne Einzahlungen und Dividenden",
+    "realizedNote": "aus allen Verkäufen",
+    "volatility": "Schwankung pro Jahr",
+    "volatilityNote": "mit heutiger Aufteilung, letzte 12 Monate",
+    "duplicates": "Möglicherweise doppelt gebucht",
+    "uncovered": "Mehr verkauft als gekauft",
+    "noPrice": "Kein aktueller Kurs",
+    "noRate": "Kein Wechselkurs",
+    "concentrated": "{{symbol}} macht {{weight}} % deines Depots aus",
+    "concentratedText": "Hinweis ab {{limit}} % in einer einzelnen Aktie.",
+    "offTarget_one": "Eine Position weicht vom Ziel ab",
+    "offTarget_other": "{{count}} Positionen weichen vom Ziel ab",
+    "over": "{{symbol}} {{points}} Punkte darüber",
+    "under": "{{symbol}} {{points}} Punkte darunter",
+    "nextDividend": "Nächste Dividende: {{symbol}}",
+    "nextDividendText": "Stichtag voraussichtlich {{date}}, etwa {{amount}}",
+    "nextDividendDate": "Stichtag voraussichtlich {{date}}",
+    "emptyTitle": "Noch keine Buchungen",
+    "emptyText": "Trage deinen ersten Kauf ein oder importiere deine Buchungen. Danach siehst du hier Wert, Rendite und Hinweise.",
+    "noPlans": "Noch keine Sparpläne",
+    "noPlansText": "Einen Sparplan legst du beim Hinzufügen einer Transaktion an."
   }
 }

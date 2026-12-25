@@ -5,7 +5,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { PieChart, ArrowLeftRight, Info, CalendarDays, BarChart2 } from "./icons.jsx";
 import * as d3 from "d3";
 import { useTranslation } from "react-i18next";
-import { portfolioVolatility, driftPercent } from "./metrics.js";
+import { portfolioVolatility, driftPercent, priceToUSD } from "./metrics.js";
 
 // Persistent UI settings store (survives ETF switches within session)
 const _divCalSettings = { chartView: "calendar", fictValue: 10000, viewYear: new Date().getFullYear() };
@@ -2495,7 +2495,7 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
     const map = {};
     for (const n of allNodes) {
       if (!n.symbol) continue;
-      if (!map[n.symbol]) map[n.symbol] = { symbol:n.symbol, name:n.name||n.symbol, qty:0, valueUSD:0 };
+      if (!map[n.symbol]) map[n.symbol] = { symbol:n.symbol, name:n.name||n.symbol, qty:0, valueUSD:0, ccy:n.quote?.currency ?? n.currency };
       map[n.symbol].qty      += n.qty ?? 0;
       map[n.symbol].valueUSD += n.valueUSD ?? 0;
     }
@@ -2524,10 +2524,11 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
         const m = d.getMonth();
         const payDate = new Date(d);
         payDate.setDate(payDate.getDate() + 14);
-        const perShare = ev.amount ?? (div.annualRate / (div.payments || 4));
+        // Yahoo reports dividends in the instrument's currency; null = no FX rate
+        const perShare = priceToUSD(ev.amount ?? (div.annualRate / (div.payments || 4)), pos.ccy, rates);
         let totalUSD = null;
         if (pos.qty) {
-          totalUSD = perShare * pos.qty;
+          totalUSD = perShare != null ? perShare * pos.qty : null;
         } else if (pos.fictAllocated && div.yieldPct) {
           totalUSD = pos.fictAllocated * (div.yieldPct / 100) / (div.payments || 4);
         }
@@ -2541,7 +2542,7 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
       }
     }
     return result.sort((a,b)=>a.exDate.localeCompare(b.exDate));
-  }, [positions, divCache, viewYear]);
+  }, [positions, divCache, viewYear, rates]);
 
   const monthly = useMemo(() => {
     const arr = Array.from({length:12}, (_,i) => ({ month:i, events:[], totalUSD:0 }));
