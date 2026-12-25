@@ -5,6 +5,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { PieChart, ArrowLeftRight, Info, CalendarDays, BarChart2 } from "./icons.jsx";
 import * as d3 from "d3";
 import { useTranslation } from "react-i18next";
+import i18n from "./i18n/index.js";
 import { portfolioVolatility, driftPercent, priceToUSD } from "./metrics.js";
 
 // Persistent UI settings store (survives ETF switches within session)
@@ -286,8 +287,8 @@ export function CorrelationMatrix({ allNodes, quotes, currency, rates }) {
   return (
     <div ref={wrapRef} style={{ display:"flex", flexDirection:"column", height:"100%", overflow:"hidden" }}>
       <SectionHeader
-        title="Correlation Matrix"
-        subtitle={`Daily returns correlation · ${symbols.length} positions · ${range === "2y" ? "2 years" : "1 year"} of history`}
+        title={tl("corr.title")}
+        subtitle={tl("corr.subtitle", { n:symbols.length, years:tl(range === "2y" ? "corr.y2" : "corr.y1") })}
         action={
           <div style={{ display:"flex", alignItems:"center", gap:8 }}>
             {/* Range toggle */}
@@ -297,14 +298,14 @@ export function CorrelationMatrix({ allNodes, quotes, currency, rates }) {
                 background:range===r?"rgba(59,130,246,0.15)":"transparent",
                 color:range===r?C.accent:C.text3, fontSize:11, fontWeight:700,
                 cursor:"pointer", fontFamily:"inherit", transition:"all 0.12s",
-              }}>{r === "1y" ? "1 Year" : "2 Years"}</button>
+              }}>{tl(r === "1y" ? "corr.y1" : "corr.y2")}</button>
             ))}
             <button onClick={loadHistory} disabled={loading} style={{
               display:"flex", alignItems:"center", gap:5, padding:"4px 12px",
               borderRadius:2, border:`1px solid ${C.border}`, background:"transparent",
               color:C.text2, fontSize:11, cursor:"pointer", fontFamily:"inherit",
             }}>
-              {loading ? "⟳" : "↻"} Refresh
+              {loading ? "⟳" : "↻"} {tl("corr.refresh")}
             </button>
           </div>
         }
@@ -313,10 +314,10 @@ export function CorrelationMatrix({ allNodes, quotes, currency, rates }) {
       {/* Legend */}
       <div style={{ display:"flex", alignItems:"center", gap:16, padding:"0 22px 12px", flexShrink:0 }}>
         {[
-          { color:"rgba(74,222,128,0.5)",  label:"Low (< 0.3) — diversified" },
-          { color:"rgba(251,191,36,0.5)",  label:"Medium (0.3–0.7)" },
-          { color:"rgba(248,113,113,0.7)", label:"High (> 0.7) — correlated" },
-          { color:"rgba(100,149,237,0.5)", label:"Negative — inverse" },
+          { color:"rgba(74,222,128,0.5)",  label:tl("corr.low") },
+          { color:"rgba(251,191,36,0.5)",  label:tl("corr.mid") },
+          { color:"rgba(248,113,113,0.7)", label:tl("corr.high") },
+          { color:"rgba(100,149,237,0.5)", label:tl("corr.neg") },
         ].map(({color,label}) => (
           <div key={label} style={{ display:"flex", alignItems:"center", gap:5 }}>
             <div style={{ width:12, height:12, borderRadius:2, background:color }}/>
@@ -325,8 +326,8 @@ export function CorrelationMatrix({ allNodes, quotes, currency, rates }) {
         ))}
         {avgCorr != null && (
           <div style={{ marginLeft:"auto", fontSize:11, color:C.text2, display:"flex", alignItems:"center", gap:4 }}>
-            Avg. correlation
-            <InfoTip title="Average Correlation" text="Pearson correlation of daily returns between all position pairs, averaged. Values near 0 = well diversified (positions move independently). Values near 1 = high correlation (positions move together, less diversification benefit). Above 0.7 is flagged as a risk." width={240}/>
+            {tl("corr.avg")}
+            <InfoTip title={tl("corr.avg")} text={tl("corr.avgTip")} width={240}/>
             : <strong style={{ color:avgCorr > 0.5 ? C.red : avgCorr > 0.3 ? C.yellow : C.green }}>
               {avgCorr.toFixed(2)}
             </strong>
@@ -339,7 +340,7 @@ export function CorrelationMatrix({ allNodes, quotes, currency, rates }) {
       {loading && (
         <div style={{ flex:1, display:"flex", alignItems:"center", justifyContent:"center",
           color:C.text3, fontSize:13 }}>
-          Loading history for {symbols.length} symbols…
+          {tl("corr.loading", { n:symbols.length })}
         </div>
       )}
 
@@ -423,11 +424,11 @@ export function CorrelationMatrix({ allNodes, quotes, currency, rates }) {
                 {matrix[hovered[0]][hovered[1]]?.toFixed(3) ?? "—"}
               </span>
               <span style={{ fontSize:10, color:C.text3 }}>
-                {matrix[hovered[0]][hovered[1]] > 0.8 ? "Very high — minimal diversification benefit"
-                 : matrix[hovered[0]][hovered[1]] > 0.6 ? "High — moderate diversification"
-                 : matrix[hovered[0]][hovered[1]] > 0.3 ? "Medium — reasonable diversification"
-                 : matrix[hovered[0]][hovered[1]] > 0 ? "Low — good diversification"
-                 : "Negative — strong hedge"}
+                {matrix[hovered[0]][hovered[1]] > 0.8 ? tl("corr.d1")
+                 : matrix[hovered[0]][hovered[1]] > 0.6 ? tl("corr.d2")
+                 : matrix[hovered[0]][hovered[1]] > 0.3 ? tl("corr.d3")
+                 : matrix[hovered[0]][hovered[1]] > 0 ? tl("corr.d4")
+                 : tl("corr.d5")}
               </span>
             </div>
           )}
@@ -439,20 +440,20 @@ export function CorrelationMatrix({ allNodes, quotes, currency, rates }) {
         const clusters = detectClusters(symbols, matrix, 0.7);
         if (!clusters.length) return (
           <div style={{ padding:"8px 22px 14px", fontSize:10, color:C.green }}>
-            ✓ No high-correlation clusters detected — portfolio is well diversified
+            ✓ {tl("corr.noCluster")}
           </div>
         );
         return (
           <div style={{ padding:"0 22px 18px", flexShrink:0 }}>
             <div style={{ fontSize:9, color:"#f87171", fontWeight:700,
               textTransform:"uppercase", letterSpacing:"0.07em", marginBottom:8 }}>
-              ⚠ Correlated Clusters (r ≥ 0.70) — Hidden Concentration Risk
+              ⚠ {tl("corr.clusters")}
             </div>
             <div style={{ display:"flex", flexWrap:"wrap", gap:8 }}>
               {clusters.map((cluster, i) => (
                 <div key={i} style={{ padding:"7px 12px", borderRadius:2,
                   background:"rgba(248,113,113,0.07)", border:"1px solid rgba(248,113,113,0.25)" }}>
-                  <div style={{ fontSize:9, color:C.text3, marginBottom:5 }}>Cluster {i+1}</div>
+                  <div style={{ fontSize:9, color:C.text3, marginBottom:5 }}>{tl("corr.cluster", { n:i+1 })}</div>
                   <div style={{ display:"flex", gap:5, flexWrap:"wrap" }}>
                     {cluster.map(sym => (
                       <span key={sym} style={{ fontFamily:C.mono, fontSize:11, fontWeight:700,
@@ -463,7 +464,7 @@ export function CorrelationMatrix({ allNodes, quotes, currency, rates }) {
                     ))}
                   </div>
                   <div style={{ fontSize:9, color:C.text3, marginTop:5 }}>
-                    These assets move together — treat as single exposure
+                    {tl("corr.clusterHint")}
                   </div>
                 </div>
               ))}
@@ -729,7 +730,7 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
         annualDivYield:divYield,
         years,
         nSims,
-        monthlyAddition: monthly,
+        monthlyAddition: monthly / rate,   // entered in the display currency
         annualMu:   portfolioStats.mu - wealthTaxAnnual, // wealth tax reduces effective return
         annualSigma:portfolioStats.sigma,
         drip,
@@ -739,7 +740,7 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
       setResult(r);
       setRunning(false);
     }, 10);
-  }, [totalValueUSD, divYield, years, nSims, monthly, portfolioStats, drip, inflation, taxRate]);
+  }, [totalValueUSD, divYield, years, nSims, monthly, rate, portfolioStats, drip, inflation, taxRate]);
 
   // Draw chart when result changes
   useEffect(() => {
@@ -764,13 +765,15 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
       d3.max(allVals) * 1.05,
     ], [H, 0]);
 
-    const fmtY = v => v >= 1e6 ? `$${(v/1e6).toFixed(1)}M`
-                    : v >= 1e3 ? `$${(v/1e3).toFixed(0)}K` : `$${v.toFixed(0)}`;
+    // Paths are in USD; the axis is labelled in the display currency
+    const yAxis = d3.scaleLinear(yScale.domain().map(v => v * rate), yScale.range());
+    const fmtY = v => v >= 1e6 ? `${cSym}${(v/1e6).toFixed(1)}M`
+                    : v >= 1e3 ? `${cSym}${(v/1e3).toFixed(0)}K` : `${cSym}${v.toFixed(0)}`;
 
     // Grid
     g.append("g")
       .attr("class", "grid")
-      .call(d3.axisLeft(yScale).ticks(5).tickFormat("").tickSize(-W))
+      .call(d3.axisLeft(yAxis).ticks(5).tickFormat("").tickSize(-W))
       .selectAll("line").style("stroke","var(--border-2)");
     g.select(".grid .domain").remove();
 
@@ -847,12 +850,12 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
     g.append("g").attr("transform",`translate(0,${H})`)
       .call(d3.axisBottom(xScale).ticks(years).tickFormat(i => {
         const yr = Math.round(i/12);
-        return yr > 0 && i%(12)===0 ? `Y${yr}` : "";
+        return yr > 0 && i%(12)===0 ? tl("mc.axisYear", { n:yr }) : "";
       }))
       .selectAll("text").style("fill","var(--fg-3)").attr("font-size",9);
 
     g.append("g")
-      .call(d3.axisLeft(yScale).ticks(5).tickFormat(fmtY))
+      .call(d3.axisLeft(yAxis).ticks(5).tickFormat(fmtY))
       .selectAll("text").style("fill","var(--fg-3)").attr("font-size",9);
 
     g.selectAll(".domain").style("stroke","var(--border)");
@@ -870,11 +873,11 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
       .attr("fill","transparent").attr("cursor","crosshair");
 
     const lineData = [
-      { key:"p10", path:result.p10Path, color:"rgba(248,113,113,0.9)",  label:"Bear P10" },
-      { key:"p25", path:result.p25Path, color:"rgba(251,191,36,0.9)",   label:"Low P25"  },
-      { key:"p50", path:result.p50Path, color:"rgba(74,222,128,1)",     label:"Median P50"},
-      { key:"p75", path:result.p75Path, color:"rgba(96,165,250,0.9)",   label:"Good P75" },
-      { key:"p90", path:result.p90Path, color:"rgba(167,139,250,0.9)",  label:"Bull P90" },
+      { key:"p10", path:result.p10Path, color:"rgba(248,113,113,0.9)",  label:`${tl("mc.p10")} P10`},
+      { key:"p25", path:result.p25Path, color:"rgba(251,191,36,0.9)",   label:`${tl("mc.p25")} P25` },
+      { key:"p50", path:result.p50Path, color:"rgba(74,222,128,1)",     label:`${tl("mc.p50")} P50`},
+      { key:"p75", path:result.p75Path, color:"rgba(96,165,250,0.9)",   label:`${tl("mc.p75")} P75`},
+      { key:"p90", path:result.p90Path, color:"rgba(167,139,250,0.9)",  label:`${tl("mc.p90")} P90`},
     ];
 
     overlay.on("mousemove", function(event) {
@@ -901,7 +904,7 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
       setHoverData(null);
     });
 
-  }, [result, totalValueUSD, years]);
+  }, [result, totalValueUSD, years, rate, cSym, tl]);
 
   const inp = {
     background:"var(--surface-2)", border:`1px solid var(--border)`,
@@ -913,8 +916,8 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
   return (
     <div style={{ display:"flex", flexDirection:"column", height:"100%", overflow:"hidden" }}>
       <SectionHeader
-        title="Monte Carlo Simulation"
-        subtitle={`${nSims} scenarios · Real (inflation-adjusted) portfolio value after taxes`}
+        title={tl("mc.title")}
+        subtitle={tl("mc.subtitle", { n:nSims })}
       />
 
       <div style={{ display:"flex", flex:1, overflow:"hidden", gap:0 }}>
@@ -927,25 +930,25 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
               letterSpacing:"0.08em", marginBottom:10 }}>Portfolio</div>
             <div style={{ padding:"10px 12px", borderRadius:2, background:C.surface2,
               border:`1px solid ${C.border}` }}>
-              <div style={{ fontSize:10, color:C.text3 }}>Starting Value</div>
+              <div style={{ fontSize:10, color:C.text3 }}>{tl("mc.start")}</div>
               <div style={{ fontFamily:C.mono, fontSize:14, fontWeight:700, color:C.text1, marginTop:2 }}>
                 {fmtC(totalValueUSD)}
               </div>
               <div style={{ fontSize:10, color:C.text3, marginTop:8, display:"flex", alignItems:"center" }}>
-                Est. Annual Return (μ)<InfoTip title="Est. Annual Return (μ)" text="Estimated annualised return derived from each position's 2-year price history, weighted by portfolio allocation. Used as the drift parameter in the Monte Carlo simulation." side="bottom" width={230}/>
+                {tl("mc.mu")}<InfoTip title={tl("mc.mu")} text={tl("mc.muTip")} side="bottom" width={230}/>
               </div>
               <div style={{ fontFamily:C.mono, fontSize:12, color:C.accent, marginTop:1 }}>
                 {fmtPct(portfolioStats.mu*100)}
               </div>
               <div style={{ fontSize:10, color:C.text3, marginTop:6, display:"flex", alignItems:"center" }}>
-                Volatility (σ)<InfoTip title="Volatility (σ)" text={tl("mc.sigmaTip")} side="bottom" width={210}/>
+                {tl("mc.sigma")}<InfoTip title={tl("mc.sigma")} text={tl("mc.sigmaTip")} side="bottom" width={210}/>
               </div>
               <div style={{ fontFamily:C.mono, fontSize:12, color:C.yellow, marginTop:1 }}>
                 {sigmaLoading ? "…" : `${(portfolioStats.sigma*100).toFixed(1)}%`}
                 {!sigmaLoading && measuredSigma == null && <span style={{ color:C.text3, fontSize:10 }}> {tl("mc.sigmaAssumed")}</span>}
               </div>
               <div style={{ fontSize:10, color:C.text3, marginTop:6, display:"flex", alignItems:"center" }}>
-                Avg Div. Yield<InfoTip title="Average Dividend Yield" text="Weighted average dividend yield across all positions. Used to simulate dividend income — either reinvested (DRIP) or paid out as cash." side="bottom" width={210}/>
+                {tl("mc.yield")}<InfoTip title={tl("mc.yield")} text={tl("mc.yieldTip")} side="bottom" width={210}/>
               </div>
               <div style={{ fontFamily:C.mono, fontSize:12, color:"#fbbf24", marginTop:1 }}>
                 {(divYield*100).toFixed(2)}%
@@ -955,13 +958,13 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
 
           <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
             <div>
-              <label style={lbl}>Horizon: {years} years</label>
+              <label style={lbl}>{tl("mc.horizon", { n:years })}</label>
               <input type="range" min={3} max={40} value={years}
                 onChange={e=>setYears(+e.target.value)}
                 style={{ width:"100%", accentColor:C.accent }}/>
             </div>
             <div>
-              <label style={lbl}>Monthly Addition: ${monthly}</label>
+              <label style={lbl}>{tl("mc.monthly")}: {cSym}{monthly.toLocaleString("en-US")}</label>
               <input type="range" min={0} max={5000} step={100} value={monthly}
                 onChange={e=>setMonthly(+e.target.value)}
                 style={{ width:"100%", accentColor:C.accent }}/>
@@ -974,12 +977,12 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
             </div>
             {/* Swiss tax mode */}
             <div>
-              <label style={lbl}>Steuermodell</label>
+              <label style={lbl}>{tl("mc.tax")}</label>
               <div style={{ display:"flex", flexDirection:"column", gap:4 }}>
                 {[
-                  { key:"ch_private",  label:"🇨🇭 CH Privatanleger",   sub:"0% KG-Steuer · Verrechnungssteuer zurückgefordert" },
-                  { key:"ch_declared", label:"🇨🇭 CH Einkommenssteuer",  sub:"Dividenden als Einkommen (~15% Netto)" },
-                  { key:"custom",      label:"Benutzerdefiniert",        sub:`${taxRate}% auf Gewinne und Dividenden` },
+                  { key:"ch_private",  label:tl("mc.tax1"),   sub:tl("mc.tax1Sub") },
+                  { key:"ch_declared", label:tl("mc.tax2"),  sub:tl("mc.tax2Sub") },
+                  { key:"custom",      label:tl("mc.tax3"),        sub:tl("mc.tax3Sub", { n:taxRate }) },
                 ].map(m => (
                   <button key={m.key} onClick={()=>setTaxMode(m.key)} style={{
                     padding:"5px 8px", borderRadius:2, border:`1px solid ${taxMode===m.key?C.accent:C.border}`,
@@ -994,7 +997,7 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
               </div>
               {taxMode === "custom" && (
                 <div style={{ marginTop:8 }}>
-                  <label style={lbl}>Steuersatz: {taxRate}%</label>
+                  <label style={lbl}>{tl("mc.rate")}: {taxRate}%</label>
                   <input type="range" min={0} max={50} step={1} value={taxRate}
                     onChange={e=>setTaxRate(+e.target.value)}
                     style={{ width:"100%", accentColor:C.accent }}/>
@@ -1004,15 +1007,15 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
                 <div style={{ marginTop:6, padding:"6px 8px", borderRadius:2,
                   background:"rgba(74,222,128,0.08)", border:"1px solid rgba(74,222,128,0.2)" }}>
                   <div style={{ fontSize:8, color:C.green, lineHeight:1.5 }}>
-                    ✓ Keine Kapitalgewinnsteuer (Privatanleger)<br/>
-                    ✓ Verrechnungssteuer (35%) via Steuererklärung zurückgefordert<br/>
-                    + Vermögenssteuer ~0.2% p.a. eingerechnet
+                    ✓ {tl("mc.n1")}<br/>
+                    ✓ {tl("mc.n2")}<br/>
+                    + {tl("mc.n3")}
                   </div>
                 </div>
               )}
             </div>
             <div>
-              <label style={lbl}>Simulations: {nSims}</label>
+              <label style={lbl}>{tl("mc.runs")}: {nSims}</label>
               <input type="range" min={100} max={2000} step={100} value={nSims}
                 onChange={e=>setNSims(+e.target.value)}
                 style={{ width:"100%", accentColor:C.accent }}/>
@@ -1022,7 +1025,7 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
                 onChange={e=>setDrip(e.target.checked)}
                 style={{ accentColor:C.accent }}/>
               <label htmlFor="drip" style={{ fontSize:11, color:C.text2, cursor:"pointer" }}>
-                DRIP (reinvest dividends)
+                {tl("mc.drip")}
               </label>
             </div>
           </div>
@@ -1033,7 +1036,7 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
             color:"#fff", fontSize:12, fontWeight:700, cursor:running?"wait":"pointer",
             fontFamily:"inherit", transition:"all 0.15s",
           }}>
-            {running ? "⟳ Running…" : "▶  Run Simulation"}
+            {running ? `⟳ ${tl("mc.running")}` : `▶  ${tl("mc.run")}`}
           </button>
         </div>
 
@@ -1043,7 +1046,7 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
             <div style={{ flex:1, display:"flex", alignItems:"center", justifyContent:"center",
               flexDirection:"column", gap:10, color:C.text3 }}>
               <div style={{ fontSize:32, opacity:0.3 }}>📈</div>
-              <div style={{ fontSize:13 }}>Configure parameters and run the simulation</div>
+              <div style={{ fontSize:13 }}>{tl("mc.empty")}</div>
             </div>
           ) : (
             <>
@@ -1065,18 +1068,15 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
                   }}>
                     <div style={{ fontSize:10, color:C.text3, fontWeight:700, marginBottom:7,
                       textTransform:"uppercase", letterSpacing:"0.07em" }}>
-                      {hoverData.year > 0
-                        ? `Year ${hoverData.year}${hoverData.month > 0 ? `, Month ${hoverData.month}` : ""}`
-                        : `Month ${hoverData.step}`}
-                      {" "}· Month {hoverData.step}
+                      {tl("mc.at", { y:hoverData.year, m:hoverData.month })}
                     </div>
                     {hoverData.lineData.map(l => {
                       const v = hoverData.values[l.key];
                       if (v == null) return null;
-                      const rate = 1; // already in USD
-                      const display = v >= 1e6 ? `$${(v/1e6).toFixed(2)}M`
-                                    : v >= 1e3 ? `$${(v/1e3).toFixed(1)}K`
-                                    : `$${Math.round(v).toLocaleString()}`;
+                      const own = v * rate;
+                      const display = own >= 1e6 ? `${cSym}${(own/1e6).toFixed(2)}M`
+                                    : own >= 1e3 ? `${cSym}${(own/1e3).toFixed(1)}K`
+                                    : fmtC(v);
                       const mult = totalValueUSD > 0 ? (v/totalValueUSD).toFixed(1) : "—";
                       return (
                         <div key={l.key} style={{ display:"flex", justifyContent:"space-between",
@@ -1095,15 +1095,15 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
               <div style={{ padding:"0 20px 16px", flexShrink:0 }}>
                 <div style={{ fontSize:10, color:C.text3, textTransform:"uppercase",
                   letterSpacing:"0.07em", marginBottom:8, fontWeight:700 }}>
-                  After {years} Years (Real, After-Tax)
+                  {tl("mc.after", { n:years })}
                 </div>
                 <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
                   {[
-                    { p:10, label:"Bear",    color:C.red    },
-                    { p:25, label:"Low",     color:C.yellow },
-                    { p:50, label:"Median",  color:C.green  },
-                    { p:75, label:"Good",    color:"#60a5fa"},
-                    { p:90, label:"Bull",    color:"#a78bfa"},
+                    { p:10, label:tl("mc.p10"),    color:C.red    },
+                    { p:25, label:tl("mc.p25"),     color:C.yellow },
+                    { p:50, label:tl("mc.p50"),  color:C.green  },
+                    { p:75, label:tl("mc.p75"),    color:"#60a5fa"},
+                    { p:90, label:tl("mc.p90"),    color:"#a78bfa"},
                   ].map(({p,label,color}) => {
                     const v = result.percentileValues[p];
                     const mult = totalValueUSD > 0 ? v/totalValueUSD : 0;
@@ -1121,11 +1121,7 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
                   })}
                 </div>
                 <div style={{ marginTop:8, fontSize:10, color:C.text3, lineHeight:1.6 }}>
-                  ⚠ Simulation basiert auf historischen Schätzungen und normalverteilten Renditen.
-                  Kein Sequenzrisiko, Fat Tails oder Black-Swan-Events berücksichtigt.
-                  CH Privatanleger: keine Kapitalgewinnsteuer · Verrechnungssteuer anrechenbar ·
-                  Vermögenssteuer ~0.2% p.a. reduziert effektive Rendite.
-                  Keine Anlageberatung.
+                  ⚠ {tl("mc.disclaimer")}
                 </div>
               </div>
             </>
@@ -1141,6 +1137,9 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
 // ══════════════════════════════════════════════════════════════════════════════
 
 // Sector lookup via quote metadata + heuristic fallback
+// Sector and region names are English keys (colours, grouping); only the display is translated
+const groupName = (t, name) => t(`sector.${name}`, { defaultValue:name });
+
 function inferSector(symbol, quoteData) {
   // quoteData may have a sector field from Yahoo (not always available in our batch endpoint)
   // We use a broad symbol-pattern heuristic as fallback
@@ -1163,6 +1162,7 @@ function inferSector(symbol, quoteData) {
 
 // Simple SVG Donut Chart component
 function DonutChart({ data, size=90, hole=0.58, title }) {
+  const { t: tl } = useTranslation();
   // data = [{label, value, color}]
   const total = data.reduce((s,d)=>s+d.value,0);
   if (total <= 0) return null;
@@ -1209,7 +1209,7 @@ function DonutChart({ data, size=90, hole=0.58, title }) {
           </text>
           <text x={cx} y={cy+8} textAnchor="middle" fill={C.text3}
             style={{fontSize:7,fontFamily:C.font}}>
-            {hov!==null ? slices[hov].label.slice(0,8) : 'items'}
+            {hov!==null ? groupName(tl, slices[hov].label).slice(0,10) : tl('rebalance.items')}
           </text>
         </svg>
       </div>
@@ -1221,7 +1221,7 @@ function DonutChart({ data, size=90, hole=0.58, title }) {
             onMouseEnter={()=>setHov(i)} onMouseLeave={()=>setHov(null)}>
             <div style={{width:6,height:6,borderRadius:2,background:s.color,flexShrink:0}}/>
             <div style={{fontSize:8,color:C.text2,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1}}>
-              {s.label}
+              {groupName(tl, s.label)}
             </div>
             <div style={{fontSize:8,color:C.text3,fontFamily:C.mono,flexShrink:0}}>
               {(s.frac*100).toFixed(0)}%
@@ -1229,7 +1229,7 @@ function DonutChart({ data, size=90, hole=0.58, title }) {
           </div>
         ))}
         {slices.length > 6 && (
-          <div style={{fontSize:8,color:C.text3}}>+{slices.length-6} more</div>
+          <div style={{fontSize:8,color:C.text3}}>+{slices.length-6}</div>
         )}
       </div>
     </div>
@@ -1540,17 +1540,17 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
   return (
     <div style={{ display:"flex", flexDirection:"column", height:"100%", overflow:"hidden" }}>
       <SectionHeader
-        title="Rebalancing Assistant"
-        subtitle="Target weights, drift zones, and sector distribution"
+        title={tl("rebalance.title")}
+        subtitle={tl("rebalance.subtitle")}
         action={
           <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-            {!user && <Pill label="Sign in to save targets" color={C.yellow}/>}
+            {!user && <Pill label={tl("rebalance.signIn")} color={C.yellow}/>}
             {/* View tab buttons */}
             <div style={{ display:"flex", background:"var(--surface-2)",
               borderRadius:2, padding:2, border:`1px solid var(--border)` }}>
               {[
-                { key:"allocations", icon:<PieChart size={12}/>,        label:"Allocations" },
-                { key:"plan",        icon:<ArrowLeftRight size={12}/>,   label:"Plan" },
+                { key:"allocations", icon:<PieChart size={12}/>,        label:tl("rebalance.tabTargets") },
+                { key:"plan",        icon:<ArrowLeftRight size={12}/>,   label:tl("rebalance.tabPlan") },
               ].map(({key,icon,label}) => (
                 <button key={key} onClick={()=>setActiveView(key)} style={{
                   display:"flex", alignItems:"center", gap:5,
@@ -1570,7 +1570,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                 color:saved?C.green:C.accent, fontSize:11, fontWeight:700,
                 cursor:"pointer", fontFamily:"inherit",
               }}>
-                {saving?"Saving…":saved?"✓ Saved":"Save targets"}
+                {saving ? tl("rebalance.saving") : saved ? `✓ ${tl("rebalance.saved")}` : tl("rebalance.save")}
               </button>
             )}
           </div>
@@ -1583,21 +1583,21 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
         {/* Left: Portfolio Distribution */}
         <div style={{ flex:1, padding:"12px 20px", overflowX:"auto", borderRight:`1px solid ${C.border2}` }}>
           <div style={{ fontSize:10, color:C.text3, fontWeight:700, textTransform:"uppercase",
-            letterSpacing:"0.08em", marginBottom:12 }}>Portfolio Distribution</div>
+            letterSpacing:"0.08em", marginBottom:12 }}>{tl("rebalance.dist")}</div>
           <div style={{ display:"flex", gap:24, flexWrap:"wrap" }}>
               {sectorDonut.length > 0 && (
-                <DonutChart data={sectorDonut} size={100} title="Sector"/>
+                <DonutChart data={sectorDonut} size={100} title={tl("rebalance.sector")}/>
               )}
               {regionDonut.length > 0 && (
-                <DonutChart data={regionDonut} size={100} title="Region"/>
+                <DonutChart data={regionDonut} size={100} title={tl("rebalance.region")}/>
               )}
               {ccyDonut.length > 0 && (
-                <DonutChart data={ccyDonut} size={100} title="Currency"/>
+                <DonutChart data={ccyDonut} size={100} title={tl("rebalance.ccy")}/>
               )}
               {/* Sector allocation list — compact, next to donuts */}
               <div style={{ flex:1, minWidth:160 }}>
                 <div style={{ fontSize:9, color:C.text3, fontWeight:700, textTransform:"uppercase",
-                  letterSpacing:"0.08em", marginBottom:8 }}>Sector Allocation</div>
+                  letterSpacing:"0.08em", marginBottom:8 }}>{tl("rebalance.sectors")}</div>
                 <div style={{ display:"flex", flexDirection:"column", gap:4 }}>
                   {sectorGroups.map(sg => {
                     const drift   = sg.tgtPct > 0 ? sg.curPct - sg.tgtPct : 0;
@@ -1610,7 +1610,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                         border:`1px solid ${isOver?"rgba(248,113,113,0.3)":C.border}` }}>
                         <div style={{ display:"flex", alignItems:"center", gap:6 }}>
                           <div style={{ width:6, height:6, borderRadius:2, background:sc, flexShrink:0 }}/>
-                          <div style={{ fontSize:9, color:C.text2, flex:1 }}>{sg.sector}</div>
+                          <div style={{ fontSize:9, color:C.text2, flex:1 }}>{groupName(tl, sg.sector)}</div>
                           <span style={{ fontFamily:C.mono, fontSize:11, fontWeight:700, color:C.text1 }}>
                             {sg.curPct.toFixed(1)}%
                           </span>
@@ -1635,18 +1635,18 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
         {/* Right: Settings */}
         <div style={{ width:320, flexShrink:0, padding:"8px 16px 12px" }}>
           <div style={{ fontSize:10, color:C.text3, fontWeight:700, textTransform:"uppercase",
-            letterSpacing:"0.08em", marginBottom:8 }}>Settings</div>
+            letterSpacing:"0.08em", marginBottom:8 }}>{tl("rebalance.settings")}</div>
 
             {/* Row 1: Mode toggles */}
-            <div style={{ display:"flex", alignItems:"center", gap:6, marginBottom:8 }}>
+            <div style={{ display:"flex", alignItems:"center", gap:6, marginBottom:8, flexWrap:"wrap" }}>
               <span style={{ fontSize:11, color:C.text2, whiteSpace:"nowrap", minWidth:38, display:"flex", alignItems:"center" }}>
-                Mode:<InfoTip title="Rebalancing Mode" text="Weight-Based: rebalances purely by target allocation percentages. Risk-Based: adjusts target weights by each position's historical volatility — less volatile positions get proportionally more weight." width={240}/>
+                {tl("rebalance.mode")}:<InfoTip title={tl("rebalance.mode")} text={tl("rebalance.modeTip")} width={240}/>
               </span>
               {/* Weight / Risk toggle */}
               <div style={{ display:"flex", gap:3 }}>
                 {[
-                  { key:"weight", label:"Weight-Based" },
-                  { key:"risk",   label:"Risk-Based" + (histLoading?" ⟳":"") },
+                  { key:"weight", label:tl("rebalance.byWeight") },
+                  { key:"risk",   label:tl("rebalance.byRisk") + (histLoading?" ⟳":"") },
                 ].map(({key,label}) => (
                   <button key={key} onClick={()=>setRebalMode(key)} style={{
                     padding:"3px 8px", borderRadius:2,
@@ -1654,7 +1654,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                     background:rebalMode===key?"rgba(59,130,246,0.15)":"transparent",
                     color:rebalMode===key?C.accent:C.text3,
                     fontSize:10, fontWeight:700, cursor:"pointer", fontFamily:"inherit",
-                    transition:"background 0.3s ease, color 0.3s ease, border-color 0.3s ease",
+                    transition:"background 0.3s ease, color 0.3s ease, border-color 0.3s ease", whiteSpace:"nowrap",
                   }}>{label}</button>
                 ))}
                 {rebalMode==="risk" && !histLoading && Object.keys(histData).length > 0 && (
@@ -1674,7 +1674,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                     fontSize:9, fontWeight:700, cursor:"pointer", fontFamily:"inherit",
                     textTransform:"uppercase",
                     transition:"background 0.15s, color 0.15s, border-color 0.15s",
-                  }}>{m}</button>
+                  }}>{tl(`rebalance.${m}`)}</button>
                 ))}
               </div>
             </div>
@@ -1683,7 +1683,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
             <div style={{ display:"flex", alignItems:"center", gap:6, marginBottom:8 }}>
               {/* Label with tooltip */}
               <div style={{ position:"relative", display:"inline-flex", alignItems:"center", gap:4 }}>
-                <label style={{ fontSize:11, color:C.text2, whiteSpace:"nowrap" }}>Drift threshold:</label>
+                <label style={{ fontSize:11, color:C.text2, whiteSpace:"nowrap" }}>{tl("rebalance.threshold")}:</label>
                 <span style={{ position:"relative", display:"inline-flex", alignItems:"center" }}
                   onMouseEnter={e=>{const t=e.currentTarget.querySelector(".tt");if(t)t.style.display="block";}}
                   onMouseLeave={e=>{const t=e.currentTarget.querySelector(".tt");if(t)t.style.display="none";}}>
@@ -1699,13 +1699,13 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                     boxShadow:"var(--shadow-modal)",
                   }}>
                     <div style={{ fontSize:10, color:C.text1, fontWeight:700, marginBottom:4 }}>
-                      Drift Threshold
+                      {tl("rebalance.threshold")}
                     </div>
                     <div style={{ fontSize:10, color:C.text2, lineHeight:1.5 }}>
-                      Defines how far a position&apos;s current weight can deviate from its target before a rebalance action is flagged.
+                      {tl("rebalance.thresholdTip")}
                     </div>
                     <div style={{ fontSize:9, color:C.text3, marginTop:5, lineHeight:1.4 }}>
-                      Example: target 20%, threshold 5% → flagged if below 15% or above 25%.
+                      {tl("rebalance.thresholdEx")}
                     </div>
                   </div>
                 </span>
@@ -1720,22 +1720,22 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
 
             {/* Row 3: Rounding */}
             <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:8 }}>
-              <label style={{ fontSize:11, color:C.text2, whiteSpace:"nowrap" }}>Rounding:</label>
+              <label style={{ fontSize:11, color:C.text2, whiteSpace:"nowrap" }}>{tl("rebalance.rounding")}:</label>
               <select value={roundMode} onChange={e=>setRoundMode(e.target.value)}
                 style={{ flex:1, background:"var(--surface-2)", border:`1px solid var(--border)`,
                   borderRadius:2, color:"var(--fg-2)", padding:"4px 7px", fontSize:11,
                   fontFamily:"inherit", outline:"none", cursor:"pointer" }}>
-                <option value="precise">Precise</option>
+                <option value="precise">{tl("rebalance.precise")}</option>
                 <option value="hundreds">± 100</option>
                 <option value="thousands">± 1000</option>
-                <option value="shares">Whole shares</option>
+                <option value="shares">{tl("rebalance.whole")}</option>
               </select>
             </div>
 
             {/* Row 4: Cash to invest */}
             <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:cashAdd>0?4:8 }}>
               <label style={{ fontSize:11, color:C.text2, whiteSpace:"nowrap" }}>
-                Cash to invest ({currency}):
+                {tl("rebalance.cash", { ccy:currency })}:
               </label>
               <input type="number" value={cashAdd} min={0} step={100}
                 onChange={e=>{ setCashAdd(+e.target.value); if(+e.target.value>0) setCashExpanded(true); }}
@@ -1755,12 +1755,12 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                 <div style={{ marginBottom:8 }}>
                   <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:4 }}>
                     <span style={{ fontSize:10, color:C.green, fontWeight:700 }}>
-                      Cash Allocation — {fmtSym(cashAdd)} {currency}
+                      {tl("rebalance.cashSplit")}: {fmtSym(cashAdd)}
                     </span>
                     <button onClick={()=>setCashExpanded(v=>!v)}
                       style={{ fontSize:9, color:C.text3, background:"none", border:"none",
                         cursor:"pointer", padding:"2px 4px" }}>
-                      {cashExpanded?"▲ hide":"▼ detail"}
+                      {cashExpanded ? `▲ ${tl("rebalance.hide")}` : `▼ ${tl("rebalance.detail")}`}
                     </button>
                   </div>
                   {cashExpanded && (
@@ -1783,7 +1783,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                                 </span>
                                 {sharesEst && (
                                   <span style={{ fontSize:9, color:C.text3, marginLeft:5 }}>
-                                    ≈ {sharesEst} sh.
+                                    ≈ {sharesEst} {tl("rebalance.pcs")}
                                   </span>
                                 )}
                               </div>
@@ -1801,7 +1801,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                         <div style={{ marginTop:4, paddingTop:5,
                           borderTop:"1px solid rgba(74,222,128,0.15)",
                           display:"flex", justifyContent:"space-between", fontSize:9 }}>
-                          <span style={{ color:C.text3 }}>Total deployed</span>
+                          <span style={{ color:C.text3 }}>{tl("rebalance.deployed")}</span>
                           <span style={{ fontFamily:C.mono, fontWeight:700, color:C.green }}>
                             {fmtSym(cashAdd)} {currency}
                           </span>
@@ -1816,7 +1816,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
             {/* Row 6: Smart Cash toggle */}
             <div style={{ display:"flex", alignItems:"center", gap:6 }}>
               <span style={{ fontSize:11, color:C.text2, whiteSpace:"nowrap", display:"flex", alignItems:"center" }}>
-                Smart Cash:<InfoTip title="Smart Cash" text="When enabled, available cash is first used to fund BUY orders before any SELL orders are executed. This minimises unnecessary selling and transaction costs. Disable for classic rebalancing where buys and sells are independent." width={240}/>
+                {tl("rebalance.cashFirst")}:<InfoTip title={tl("rebalance.cashFirst")} text={tl("rebalance.cashFirstTip")} width={240}/>
               </span>
               <button onClick={()=>setSmartCash(v=>!v)} style={{
                 padding:"3px 10px", borderRadius:2,
@@ -1827,14 +1827,14 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                 transition:"background 0.15s, color 0.15s, border-color 0.15s",
               }}>{smartCash?"ON":"OFF"}</button>
               <span style={{ fontSize:9, color:C.text3 }}>
-                {smartCash ? "Cash covers buys before selling" : "Classic mode"}
+                {tl(smartCash ? "rebalance.cashOn" : "rebalance.cashOff")}
               </span>
             </div>
 
             <div style={{ marginTop:8, fontSize:10,
               color:Math.abs(totalTarget-100)>0.5?C.red:C.green }}>
-              Total target: {totalTarget.toFixed(1)}%
-              {Math.abs(totalTarget-100)>0.5 && " — should sum to 100%"}
+              {tl("rebalance.totalTarget")}: {totalTarget.toFixed(1)}%
+              {Math.abs(totalTarget-100)>0.5 && ` (${tl("rebalance.sum100")})`}
             </div>
         </div>
       </div>
@@ -1901,7 +1901,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                   <>
                     <div style={{ fontFamily:C.mono, fontSize:15, fontWeight:800, color:aColor, lineHeight:1.1 }}>
                       {displayShares != null ? displayShares : "—"}
-                      <span style={{ fontSize:9, fontWeight:600, marginLeft:2, color:`${aColor}bb` }}>sh</span>
+                      <span style={{ fontSize:9, fontWeight:600, marginLeft:2, color:`${aColor}bb` }}>{tl("rebalance.pcs")}</span>
                     </div>
                     {displayShares != null && a.priceUSD && (
                       <div style={{ fontSize:9, color:C.text3, fontFamily:C.mono }}>
@@ -1928,7 +1928,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                   whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>
                   {a.symbol}
                 </div>
-                <div style={{ fontSize:8, color:C.text3 }}>{a.sector}</div>
+                <div style={{ fontSize:8, color:C.text3 }}>{groupName(tl, a.sector)}</div>
               </div>
               {/* 4. Bar graph */}
               <div style={{ flex:1, minWidth:0, paddingRight:4 }}>
@@ -1952,11 +1952,11 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
             <div style={{ display:"flex", alignItems:"center", gap:16, marginBottom:10, flexWrap:"wrap" }}>
               <div style={{ fontSize:10, fontWeight:700, color:"#fbbf24",
                 textTransform:"uppercase", letterSpacing:"0.08em" }}>
-                Rebalancing Plan
+                {tl("rebalance.planTitle")}
               </div>
               {cashAdd > 0 && (
                 <div style={{ fontSize:10, color:C.text3 }}>
-                  incl. <span style={{color:C.green,fontWeight:700}}>{fmtSym(cashAdd)} {currency}</span> new cash
+                  {tl("rebalance.incl")} <span style={{color:C.green,fontWeight:700}}>{fmtSym(cashAdd)} {currency}</span> {tl("rebalance.newCash")}
                 </div>
               )}
               {/* Summary pills */}
@@ -1965,20 +1965,20 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                   <div style={{ padding:"3px 10px", borderRadius:2,
                     background:"rgba(74,222,128,0.12)", border:"1px solid rgba(74,222,128,0.25)",
                     fontSize:10, fontWeight:700, color:C.green, fontFamily:C.mono }}>
-                    ↑ BUY {fmtSym(totalBuy*cashRate,0)}
+                    ↑ {tl("rebalance.buy")} {fmtSym(totalBuy*cashRate,0)}
                   </div>
                 )}
                 {totalSell > 0 && (
                   <div style={{ padding:"3px 10px", borderRadius:2,
                     background:"rgba(248,113,113,0.12)", border:"1px solid rgba(248,113,113,0.25)",
                     fontSize:10, fontWeight:700, color:C.red, fontFamily:C.mono }}>
-                    ↓ SELL {fmtSym(totalSell*cashRate,0)}
+                    ↓ {tl("rebalance.sell")} {fmtSym(totalSell*cashRate,0)}
                   </div>
                 )}
                 <div style={{ padding:"3px 10px", borderRadius:2,
                   background:"var(--surface-2)", border:`1px solid var(--border)`,
                   fontSize:10, color:C.text3, fontFamily:C.mono }}>
-                  Net {fmtSym((totalBuy-totalSell)*cashRate,0)}
+                  {tl("rebalance.net")} {fmtSym((totalBuy-totalSell)*cashRate,0)}
                 </div>
               </div>
 
@@ -1989,12 +1989,10 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
               <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:8,
                 padding:"5px 10px", borderRadius:2, fontSize:10,
                 background:"rgba(74,222,128,0.07)", border:"1px solid rgba(74,222,128,0.2)" }}>
-                <span style={{ color:C.green, fontWeight:700 }}>💰 Smart Cash</span>
+                <span style={{ color:C.green, fontWeight:700 }}>{tl("rebalance.cashFirst")}</span>
                 <span style={{ color:C.text3 }}>
-                  {fmtSym(smartAlloc.buys.reduce((s,a)=>s+(a.coveredByCash||0)*cashRate,0),0)} of BUY orders covered by cash —
-                  {smartAlloc.sells.length === 0
-                    ? " no sells needed"
-                    : ` ${smartAlloc.sells.length} sell order${smartAlloc.sells.length>1?"s":""} remain`}
+                  {fmtSym(smartAlloc.buys.reduce((s,a)=>s+(a.coveredByCash||0)*cashRate,0),0)} {tl("rebalance.covered")}{" "}
+                  {smartAlloc.sells.length === 0 ? tl("rebalance.noSells") : tl("rebalance.sellsLeft", { count:smartAlloc.sells.length })}
                 </span>
               </div>
             )}
@@ -2004,7 +2002,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
               <div style={{ marginBottom:8 }}>
                 <div style={{ fontSize:9, color:"#f87171", fontWeight:700,
                   textTransform:"uppercase", letterSpacing:"0.07em", marginBottom:4 }}>
-                  ⚠ Correlated Asset Clusters Detected
+                  ⚠ {tl("rebalance.clusters")}
                 </div>
                 {corrClusters.map((cluster, i) => {
                   const totalPct = cluster.reduce((s, sym) => {
@@ -2015,7 +2013,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                     <div key={i} style={{ display:"flex", alignItems:"center", gap:6,
                       padding:"4px 8px", borderRadius:2, marginBottom:4,
                       background:"rgba(248,113,113,0.07)", border:"1px solid rgba(248,113,113,0.2)" }}>
-                      <span style={{ fontSize:9, color:C.text3 }}>Cluster {i+1}:</span>
+                      <span style={{ fontSize:9, color:C.text3 }}>{tl("corr.cluster", { n:i+1 })}:</span>
                       {cluster.map(sym => (
                         <span key={sym} style={{ fontFamily:C.mono, fontSize:10, fontWeight:700,
                           color:"#f87171", padding:"1px 5px", borderRadius:2,
@@ -2024,8 +2022,8 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                         </span>
                       ))}
                       <span style={{ fontSize:9, color:C.text3, marginLeft:"auto" }}>
-                        Combined: {totalPct.toFixed(1)}%
-                        {totalPct > 25 && <span style={{ color:"#f87171", fontWeight:700 }}> — overweight!</span>}
+                        {tl("rebalance.combined")}: {totalPct.toFixed(1)}%
+                        {totalPct > 25 && <span style={{ color:"#f87171", fontWeight:700 }}> ({tl("rebalance.heavy")})</span>}
                       </span>
                     </div>
                   );
@@ -2037,17 +2035,17 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
             <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:0 }}>
               <div style={{ paddingRight:16, borderRight:`1px solid ${C.border2}` }}>
                 <div style={{ fontSize:9, color:C.green, fontWeight:700, textTransform:"uppercase",
-                  letterSpacing:"0.08em", marginBottom:4 }}>Buy orders</div>
+                  letterSpacing:"0.08em", marginBottom:4 }}>{tl("rebalance.buys")}</div>
                 {buyList.length === 0
-                  ? <div style={{ fontSize:10, color:C.text3, padding:"8px 0" }}>None</div>
+                  ? <div style={{ fontSize:10, color:C.text3, padding:"8px 0" }}>{tl("rebalance.none")}</div>
                   : buyList.map(a=><PlanRow key={a.symbol} a={a} type="BUY"/>)
                 }
               </div>
               <div style={{ paddingLeft:16 }}>
                 <div style={{ fontSize:9, color:C.red, fontWeight:700, textTransform:"uppercase",
-                  letterSpacing:"0.08em", marginBottom:4 }}>Sell orders</div>
+                  letterSpacing:"0.08em", marginBottom:4 }}>{tl("rebalance.sells")}</div>
                 {sellList.length === 0
-                  ? <div style={{ fontSize:10, color:C.text3, padding:"8px 0" }}>None</div>
+                  ? <div style={{ fontSize:10, color:C.text3, padding:"8px 0" }}>{tl("rebalance.none")}</div>
                   : sellList.map(a=><PlanRow key={a.symbol} a={a} type="SELL"/>)
                 }
               </div>
@@ -2067,13 +2065,13 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
             background:C.surface, position:"sticky", top:0, zIndex:5 }}>
             <div style={{ width:340, flexShrink:0, fontSize:9, color:C.text3, fontWeight:700,
               textTransform:"uppercase", letterSpacing:"0.08em" }}>
-              Position Targets
+              {tl("rebalance.targets")}
             </div>
             <div style={{ flex:1, fontSize:9, color:C.text3, fontWeight:700,
               textTransform:"uppercase", letterSpacing:"0.08em" }}>
               {!hasTargets && rebalMode !== "risk" ? tl("rebalance.setTargets") : flagged.length
-                ? `${flagged.length} position${flagged.length>1?"s":""} outside threshold (>${threshold}% drift)`
-                : "All positions within drift threshold ✓"}
+                ? tl("rebalance.outside", { count:flagged.length, n:threshold })
+                : `${tl("rebalance.allFine")} ✓`}
             </div>
           </div>
 
@@ -2118,8 +2116,8 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                       <span style={{ fontSize:7, padding:"1px 4px", borderRadius:2,
                         background:`${sc}18`, color:sc, border:`1px solid ${sc}30`,
                         fontWeight:700, whiteSpace:"nowrap", overflow:"hidden",
-                        maxWidth:48, textOverflow:"ellipsis" }}>
-                        {sector.slice(0,5)}
+                        maxWidth:64, textOverflow:"ellipsis" }}>
+                        {groupName(tl, sector)}
                       </span>
                     </div>
                     <div style={{ flex:1 }}>
@@ -2139,7 +2137,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                     <span style={{ fontSize:10, color:C.text3, width:14 }}>%</span>
                   </div>
                   <div style={{ display:"flex", alignItems:"center", gap:8, marginTop:2, flexWrap:"wrap" }}>
-                    <span style={{ fontSize:9, color:C.text3 }}>Now {cur}%</span>
+                    <span style={{ fontSize:9, color:C.text3 }}>{tl("rebalance.now")} {cur}%</span>
                     <span style={{ fontSize:9, color:C.text3, marginLeft:4 }}>
                       {fmtSym(pos.valueUSD*(rates[currency]??1))}
                     </span>
@@ -2152,7 +2150,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                     {rebalMode==="risk" && a?.riskContrib != null && totalRiskContrib > 0 && (
                       <span style={{ fontSize:8, color:"#a78bfa", padding:"1px 5px", borderRadius:2,
                         background:"rgba(167,139,250,0.08)", border:"1px solid rgba(167,139,250,0.2)" }}>
-                        risk {(a.riskContrib/totalRiskContrib*100).toFixed(0)}%
+                        {tl("rebalance.risk")} {(a.riskContrib/totalRiskContrib*100).toFixed(0)}%
                       </span>
                     )}
                   </div>
@@ -2169,7 +2167,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                     </div>
                     <div style={{ display:"flex", alignItems:"center", gap:4, marginTop:2 }}>
                       <div style={{ width:5, height:5, borderRadius:1, background:sc, flexShrink:0 }}/>
-                      <span style={{ fontSize:9, color:C.text3 }}>{sector}</span>
+                      <span style={{ fontSize:9, color:C.text3 }}>{groupName(tl, sector)}</span>
                     </div>
                   </div>
 
@@ -2191,7 +2189,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                         </div>
                         {isFlag && (
                           <div style={{ fontSize:9, color:aColor, marginLeft:32, opacity:0.85 }}>
-                            {a.driftPct > 0 ? "+" : ""}{a.driftPct.toFixed(1)}% drift from target
+                            {a.driftPct > 0 ? "+" : ""}{a.driftPct.toFixed(1)}% {tl("rebalance.off")}
                           </div>
                         )}
                       </>
@@ -2215,7 +2213,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                           alignItems:"center", gap:5,
                           background:`${aColor}15`, border:`1px solid ${aColor}30` }}>
                           <span style={{ fontSize:9, fontWeight:700, color:aColor,
-                            textTransform:"uppercase" }}>{a.action}</span>
+                            textTransform:"uppercase" }}>{tl(a.action==="BUY" ? "rebalance.buy" : "rebalance.sell")}</span>
                           <span style={{ fontFamily:C.mono, fontSize:10, color:aColor, fontWeight:700 }}>
                             {fmtSym(Math.abs(a.diffUSD) * (rates[currency]??1))}
                           </span>
@@ -2230,7 +2228,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
                             + {fmtSym(cashShare,0)} cash
                             {priceUSD>0 && cashShare>0 && (
                               <span style={{ color:C.text3, fontWeight:400 }}>
-                                {" "}≈ {Math.floor((cashShare/priceUSD)*10)/10} sh.
+                                {" "}≈ {Math.floor((cashShare/priceUSD)*10)/10} {tl("rebalance.pcs")}
                               </span>
                             )}
                           </div>
@@ -2258,7 +2256,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
 // ══════════════════════════════════════════════════════════════════════════════
 // 4. DIVIDEND CALENDAR  (Calendar view + Bar chart view)
 // ══════════════════════════════════════════════════════════════════════════════
-const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const monthName = i => new Date(2026, i, 1).toLocaleDateString(i18n.language, { month:"short" });
 
 function estimateDates(divData, symbol) {
   if (!divData) return [];
@@ -2283,6 +2281,7 @@ function estimateDates(divData, symbol) {
 
 // Bar chart sub-component for monthly income
 function DivBarChart({ monthly, currency, cSym, rate, symColors, year, onSymbolHover, onSymbolLeave }) {
+  const { t: tl } = useTranslation();
   const maxVal   = Math.max(...monthly.map(m=>m.totalUSD), 0.01);
   const nowMonth = new Date().getMonth();
   const nowYear  = new Date().getFullYear();
@@ -2324,7 +2323,7 @@ function DivBarChart({ monthly, currency, cSym, rate, symColors, year, onSymbolH
       padding:"0 22px 16px", position:"relative" }}>
       <div style={{ display:"flex", alignItems:"baseline", gap:12, marginBottom:16 }}>
         <span style={{ fontSize:11, color:C.text3 }}>
-          Monthly dividend income — <strong style={{color:C.text2}}>{year}</strong>
+          {tl("divs.monthly")} <strong style={{color:C.text2}}>{year}</strong>
         </span>
         {annualTotal > 0 && (
           <span style={{ fontSize:12, color:C.green, fontFamily:C.mono, fontWeight:700 }}>
@@ -2346,7 +2345,7 @@ function DivBarChart({ monthly, currency, cSym, rate, symColors, year, onSymbolH
             borderRadius:"var(--radius-12)", padding:"8px 12px",
             boxShadow:"var(--shadow-modal)", width:tipW }}>
             <div style={{ fontSize:11, fontWeight:700, color:C.text1, marginBottom:6 }}>
-              {MONTH_NAMES[hov]} {year}
+              {monthName(hov)} {year}
             </div>
             {m.events.map(ev => {
               const isActive = hovSym === ev.symbol;
@@ -2373,7 +2372,7 @@ function DivBarChart({ monthly, currency, cSym, rate, symColors, year, onSymbolH
             })}
             <div style={{ marginTop:6, paddingTop:5, borderTop:`1px solid ${C.border2}`,
               display:"flex", justifyContent:"space-between" }}>
-              <span style={{ fontSize:10, color:C.text3 }}>Total</span>
+              <span style={{ fontSize:10, color:C.text3 }}>{tl("divs.total")}</span>
               <span style={{ fontSize:11, color:C.accent, fontFamily:C.mono, fontWeight:700 }}>
                 {cSym}{(m.totalUSD*rate).toFixed(2)}
               </span>
@@ -2433,7 +2432,7 @@ function DivBarChart({ monthly, currency, cSym, rate, symColors, year, onSymbolH
               {/* Month label */}
               <div style={{ fontSize:9, color: isCur?C.accent:C.text3, fontWeight:isCur?700:400,
                 fontFamily:C.mono }}>
-                {MONTH_NAMES[i].slice(0,3)}
+                {monthName(i)}
               </div>
 
               {/* Current month indicator */}
@@ -2458,7 +2457,7 @@ function DivBarChart({ monthly, currency, cSym, rate, symColors, year, onSymbolH
           <div style={{ display:"flex", alignItems:"center", gap:4, marginLeft:"auto" }}>
             <div style={{ width:14, height:8, borderRadius:2, background:"var(--border)",
               border:"1px dashed var(--border)" }}/>
-            <span style={{ fontSize:9, color:C.text3 }}>Estimated</span>
+            <span style={{ fontSize:9, color:C.text3 }}>{tl("divs.estimated")}</span>
           </div>
         </div>
       )}
@@ -2600,15 +2599,15 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
   return (
     <div style={{ display:"flex", flexDirection:"column", height:"100%", overflow:"hidden" }}>
       <SectionHeader
-        title="Dividend Calendar"
+        title={tl("divs.title")}
         subtitle={isEtfMode
-          ? "Estimated ex-dividend dates for ETF holdings"
-          : "Expected dividend payments for your positions"}
+          ? tl("divs.subEtf")
+          : tl("divs.sub")}
         action={
           <div style={{ display:"flex", alignItems:"center", gap:8 }}>
             {/* View toggle */}
             <div className="rail-density-row">
-              {[["calendar",<CalendarDays size={12}/>,"Calendar"],["barchart",<BarChart2 size={12}/>,"Bar Chart"]].map(([v,icon,label]) => (
+              {[["calendar",<CalendarDays size={12}/>,tl("divs.calendar")],["barchart",<BarChart2 size={12}/>,tl("divs.bars")]].map(([v,icon,label]) => (
                 <button key={v} onClick={()=>setChartView(v)}
                   className={"rail-density-btn" + (chartView===v ? " active" : "")}
                   style={{ padding:"4px 10px", gap:5 }}>
@@ -2633,7 +2632,7 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
       {isEtfMode && (
         <div style={{ padding:"0 22px 10px", display:"flex", alignItems:"center",
           gap:12, flexShrink:0, flexWrap:"wrap" }}>
-          <span style={{ fontSize:11, color:C.text3 }}>Simulated portfolio:</span>
+          <span style={{ fontSize:11, color:C.text3 }}>{tl("divs.sim")}</span>
           <div className="rail-density-row">
             {[10000,20000,50000,100000].map(v => (
               <button key={v} onClick={()=>setFictValue(v)}
@@ -2645,7 +2644,7 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
           </div>
           {annualTotal > 0 && (
             <div style={{ marginLeft:"auto", display:"flex", alignItems:"baseline", gap:6 }}>
-              <span style={{ fontSize:10, color:C.text3 }}>Est. annual</span>
+              <span style={{ fontSize:10, color:C.text3 }}>{tl("divs.annual")}</span>
               <span style={{ fontSize:20, fontFamily:C.mono, fontWeight:700, color:C.green,
                 letterSpacing:"-0.03em" }}>
                 {cSym}{(annualTotal*rate).toFixed(0)}
@@ -2661,7 +2660,7 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
           alignItems:"center", gap:6, flexShrink:0 }}>
           <span style={{ width:6, height:6, borderRadius:"50%", background:C.text3,
             display:"inline-block", animation:"pulse 1.2s infinite" }}/>
-          Loading dividend data… ({loadedSymbols}/{loadedSymbols+pendingSymbols} positions)
+          {tl("divs.loading", { n:loadedSymbols, all:loadedSymbols+pendingSymbols })}
         </div>
       )}
 
@@ -2672,7 +2671,7 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
           <div style={{ display:"flex", alignItems:"baseline", gap:10, flexWrap:"wrap" }}>
             <div style={{ display:"flex", flexDirection:"column" }}>
               <span style={{ fontSize:9, color:C.text3, textTransform:"uppercase",
-                letterSpacing:"0.08em", fontWeight:700 }}>Est. Annual Dividends</span>
+                letterSpacing:"0.08em", fontWeight:700 }}>{tl("divs.year")}</span>
               <span style={{ fontFamily:C.mono, fontSize:30, fontWeight:700, color:C.green,
                 letterSpacing:"-0.04em", lineHeight:1.1 }}>
                 {cSym}{(annualTotal*rate).toLocaleString("en-US",{minimumFractionDigits:0,maximumFractionDigits:0})}
@@ -2682,10 +2681,10 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
               <span style={{ fontFamily:C.mono, fontSize:13, fontWeight:600,
                 color:"rgba(74,222,128,0.7)" }}>
                 {cSym}{((annualTotal*rate)/12).toFixed(0)}<span style={{ fontSize:9,
-                  color:C.text3, fontWeight:400, marginLeft:3 }}>/mo</span>
+                  color:C.text3, fontWeight:400, marginLeft:3 }}>{tl("divs.perMonth")}</span>
               </span>
               <span style={{ fontSize:9, color:C.text3 }}>
-                {events.filter(e=>e.isEstimate).length > 0 ? "incl. estimated" : "confirmed dates"}
+                {events.filter(e=>e.isEstimate).length > 0 ? tl("divs.inclEst") : tl("divs.confirmed")}
               </span>
             </div>
           </div>
@@ -2706,7 +2705,7 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
                   marginTop:8, padding:"6px 14px", borderRadius:2, border:`1px solid ${C.border}`,
                   background:"transparent", color:C.text3, fontSize:11,
                   cursor:"pointer", fontFamily:"inherit",
-                }}>↻ Reload dividend data</button>
+                }}>{tl("divs.reload")}</button>
               )}
             </div>
           ) : (
@@ -2743,7 +2742,7 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
                       marginBottom:6 }}>
                       <span style={{ fontSize:12, fontWeight:700,
                         color:isSel||isNow?C.text1:C.text2 }}>
-                        {MONTH_NAMES[i]}
+                        {monthName(i)}
                         {isNow && <span style={{ marginLeft:4, width:5, height:5,
                           borderRadius:"50%", background:C.text1,
                           display:"inline-block", verticalAlign:"middle" }}/>}
@@ -2794,13 +2793,13 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
             overflowY:"auto", padding:"12px 0" }}>
             <div style={{ padding:"0 14px 8px", fontSize:10, color:C.text3, fontWeight:700,
               textTransform:"uppercase", letterSpacing:"0.08em" }}>
-              {selected !== null ? MONTH_NAMES[selected] : "All"} — {selEvents.length} event{selEvents.length!==1?"s":""}
+              {selected !== null ? monthName(selected) : tl("divs.all")}: {tl("divs.events", { count:selEvents.length })}
             </div>
 
             {selEvents.length === 0 ? (
               <div style={{ padding:"20px 14px", textAlign:"center", color:C.text3, fontSize:11,
                 lineHeight:1.6 }}>
-                {tl("empty.noDivPeriod", { period: selected !== null ? MONTH_NAMES[selected] : tl("empty.thisYear") })}
+                {tl("empty.noDivPeriod", { period: selected !== null ? monthName(selected) : tl("empty.thisYear") })}
                 <br/>{tl("empty.divAutoLoad")}
                 {onRefreshDivs && (
                   <div style={{ marginTop:10 }}>
@@ -2808,7 +2807,7 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
                       padding:"5px 12px", borderRadius:2, border:`1px solid ${C.border}`,
                       background:"transparent", color:C.text3, fontSize:10,
                       cursor:"pointer", fontFamily:"inherit",
-                    }}>↻ Reload dividend data</button>
+                    }}>{tl("divs.reload")}</button>
                   </div>
                 )}
               </div>
@@ -2832,7 +2831,7 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
                     {ev.isEstimate && (
                       <span style={{ fontSize:8, padding:"1px 5px", borderRadius:2,
                         background:"rgba(251,191,36,0.12)", color:C.yellow,
-                        border:"1px solid rgba(251,191,36,0.25)" }}>est.</span>
+                        border:"1px solid rgba(251,191,36,0.25)" }}>{tl("divs.est")}</span>
                     )}
                     {ev.totalUSD && (
                       <span style={{ marginLeft:"auto", fontFamily:C.mono, fontSize:11,
@@ -2843,12 +2842,12 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
                   </div>
                   <div style={{ display:"flex", gap:16, paddingLeft:14 }}>
                     <div>
-                      <div style={{ fontSize:8, color:C.text3, marginBottom:1 }}>Ex-Date</div>
+                      <div style={{ fontSize:8, color:C.text3, marginBottom:1 }}>{tl("divs.ex")}</div>
                       <div style={{ fontSize:10, color:C.text2, fontFamily:C.mono }}>{ev.exDate}</div>
                     </div>
                     {ev.perShare && (
                       <div>
-                        <div style={{ fontSize:8, color:C.text3, marginBottom:1 }}>Per Share</div>
+                        <div style={{ fontSize:8, color:C.text3, marginBottom:1 }}>{tl("divs.per")}</div>
                         <div style={{ fontSize:10, color:C.text2, fontFamily:C.mono }}>
                           {cSym}{(ev.perShare*(rates[currency]??1)).toFixed(3)}
                         </div>
@@ -2856,7 +2855,7 @@ export function DividendCalendar({ allNodes, divCache, etfHoldings, isEtfMode, c
                     )}
                     {ev.qty && (
                       <div>
-                        <div style={{ fontSize:8, color:C.text3, marginBottom:1 }}>Shares</div>
+                        <div style={{ fontSize:8, color:C.text3, marginBottom:1 }}>{tl("divs.qty")}</div>
                         <div style={{ fontSize:10, color:C.text2, fontFamily:C.mono }}>
                           {ev.qty.toFixed(2)}
                         </div>

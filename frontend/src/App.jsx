@@ -851,7 +851,7 @@ function RefreshIconButton({ onClick, loading }) {
       <span style={{
         maxWidth: hov ? 60 : 0, opacity: hov ? 1 : 0,
         overflow:"hidden", transition:"max-width 0.18s, opacity 0.15s", whiteSpace:"nowrap",
-      }}>Refresh</span>
+      }}>{t("corr.refresh")}</span>
     </button>
   );
 }
@@ -2706,6 +2706,7 @@ function SplitBarChartView({ portfolios, treeNodesByPortfolio, currency, rates, 
 // TOOLTIP  (same as v2)
 // ════════════════════════════════════════════════════════════════════════════
 function Tooltip({ data, x, y, currency, rates, period, chartData, chartDataIntraday, divData: divDataProp }) {
+  const { t } = useTranslation();
   const rate  = rates[currency] ?? 1;
   const cSym  = CCY_SYM[currency] ?? "$";
   // divData: use passed-in prop if available, otherwise fetch lazily via globalDivCache
@@ -2832,37 +2833,37 @@ function Tooltip({ data, x, y, currency, rates, period, chartData, chartDataIntr
         {[
           ...(data.isEtf ? [
             // ── ETF holding ─────────────────────────────────────────────────
-            ...(price > 0 ? [["Price", `${cSym}${price.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}`, perf != null ? (perf >= 0 ? THEME.green : THEME.red) : THEME.text1]] : []),
-            ...(perf != null ? [["Period Perf.", `${perf >= 0 ? "+" : ""}${perf.toFixed(2)}%`, perf >= 0 ? THEME.green : THEME.red]] : []),
-            ["ETF Weight",  `${data.weight.toFixed(2)}%`],
+            ...(price > 0 ? [[t("tt.price"), `${cSym}${price.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}`, perf != null ? (perf >= 0 ? THEME.green : THEME.red) : THEME.text1]] : []),
+            ...(perf != null ? [[t("tt.perf"), `${perf >= 0 ? "+" : ""}${perf.toFixed(2)}%`, perf >= 0 ? THEME.green : THEME.red]] : []),
+            [t("tt.etfWeight"),  `${data.weight.toFixed(2)}%`],
           ] : [
             // ── Portfolio holding ────────────────────────────────────────────
-            ["Price",       `${cSym}${price.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}`],
+            [t("tt.price"),       `${cSym}${price.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}`],
             ...(data.valueUSD != null ? [
-              ["Market Value",`${cSym}${value.toLocaleString("en-US",{maximumFractionDigits:0})}`],
-              ["Cost Basis",  `${cSym}${cost.toLocaleString("en-US",{maximumFractionDigits:0})}`],
-              ["Avg Cost/Share", data.qty > 0 ? `${cSym}${(cost/data.qty).toFixed(2)}` : "—"],
-              ["Shares",         data.qty > 0 ? data.qty.toLocaleString("en-US",{maximumFractionDigits:4}) : "—"],
+              [t("tt.value"),`${cSym}${value.toLocaleString("en-US",{maximumFractionDigits:0})}`],
+              [t("tt.cost"),  `${cSym}${cost.toLocaleString("en-US",{maximumFractionDigits:0})}`],
+              [t("tt.avg"), data.qty > 0 ? `${cSym}${(cost/data.qty).toFixed(2)}` : "—"],
+              [t("tt.qty"),         data.qty > 0 ? data.qty.toLocaleString("en-US",{maximumFractionDigits:4}) : "—"],
               [null],
-              ["Net G/L",     `${gainLoss>=0?"+":""}${cSym}${Math.abs(gainLoss).toLocaleString("en-US",{maximumFractionDigits:0})} (${fmtPct(glPerf)})`, gainLoss>=0?THEME.green:THEME.red],
-              ["Portfolio Weight", data.weight ? `${data.weight.toFixed(1)}%` : "—"],
+              [t("tt.gl"),     `${gainLoss>=0?"+":""}${cSym}${Math.abs(gainLoss).toLocaleString("en-US",{maximumFractionDigits:0})} (${fmtPct(glPerf)})`, gainLoss>=0?THEME.green:THEME.red],
+              [t("tt.weight"), data.weight ? `${data.weight.toFixed(1)}%` : "—"],
               ...(data.trailingPE != null || data.forwardPE != null ? [
                 [null],
-                ...(data.trailingPE != null ? [["P/E (trailing)", data.trailingPE.toFixed(1)]] : []),
-                ...(data.forwardPE  != null ? [["P/E (forward)",  data.forwardPE.toFixed(1)]] : []),
+                ...(data.trailingPE != null ? [[t("tt.pe"), data.trailingPE.toFixed(1)]] : []),
+                ...(data.forwardPE  != null ? [[t("tt.pef"),  data.forwardPE.toFixed(1)]] : []),
               ] : []),
             ] : []),
           ]),
           // Dividend data rows (only if available)
           ...(divData && divData.yieldPct != null ? [
             [null],
-            ["Div. Yield",   `${divData.yieldPct.toFixed(2)}%`, THEME.yellow],
-            ["Annual Rate",  divData.annualRate != null ? `${cSym}${(divData.annualRate * rate).toFixed(3)}` : "—"],
-            ["Last Ex-Date", divData.exDate ?? "—"],
-            ...(divData.nextExDate ? [["Est. Next Ex-Date", divData.nextExDate]] : []),
+            [t("tt.yield"),   `${divData.yieldPct.toFixed(2)}%`, THEME.yellow],
+            [t("tt.rate"),  divData.annualRate != null ? `${cSym}${(divData.annualRate * rate).toFixed(3)}` : "—"],
+            [t("tt.ex"), divData.exDate ?? "—"],
+            ...(divData.nextExDate ? [[t("tt.next"), divData.nextExDate]] : []),
           ] : divData && divData.annualRate == null ? [] : [
             [null],
-            ["Dividends", divData ? "Loading…" : "…"],
+            [t("tt.divs"), divData ? t("common.loading") : "…"],
           ]),
         ].map((row, i) => {
           if (!row[0]) return <div key={i} style={{ height:1, background:THEME.border2, margin:"5px 0" }}/>;
@@ -2885,15 +2886,16 @@ function Tooltip({ data, x, y, currency, rates, period, chartData, chartDataIntr
 // ════════════════════════════════════════════════════════════════════════════
 // ─── Delete Confirm Overlay ───────────────────────────────────────────────────
 function DeleteConfirmOverlay({ tx, portfolio, onConfirm, onCancel }) {
+  const { t } = useTranslation();
   const isBuy = tx.type === "BUY";
   return (
-    <Modal title="Delete Transaction" onClose={onCancel} width={380} zIndex={2000}
+    <Modal title={t("txDel.title")} onClose={onCancel} width={380} zIndex={2000}
       footer={<div className="btn-row">
-        <button className="btn" onClick={onCancel}>Cancel</button>
-        <button className="btn danger" onClick={onConfirm}><Trash2 size={14}/> Delete</button>
+        <button className="btn" onClick={onCancel}>{t("common.cancel")}</button>
+        <button className="btn danger" onClick={onConfirm}><Trash2 size={14}/> {t("common.delete")}</button>
       </div>}>
       <div style={{ fontSize:13, color:THEME.text2, lineHeight:1.55, marginBottom:14 }}>
-        Are you sure you want to delete this transaction? This action cannot be undone.
+        {t("txDel.text")}
       </div>
       {/* Transaktion */}
       <div style={{ padding:"10px 12px", border:`1px solid ${THEME.border}`, background:THEME.surface2,
@@ -2903,7 +2905,7 @@ function DeleteConfirmOverlay({ tx, portfolio, onConfirm, onCancel }) {
           <span style={{ fontSize:11, color:THEME.text3 }}>{portfolio.name}</span>
         </div>
         <span className="num" style={{ padding:"0 6px", borderRadius:2, fontSize:10, letterSpacing:"0.08em",
-          border:`1px solid ${isBuy ? THEME.green : THEME.red}`, color:isBuy ? THEME.green : THEME.red }}>{tx.type}</span>
+          border:`1px solid ${isBuy ? THEME.green : THEME.red}`, color:isBuy ? THEME.green : THEME.red }}>{txTypeLabel(t, tx.type)}</span>
         <span className="num" style={{ fontWeight:500, fontSize:12, color:THEME.text1 }}>{tx.symbol}</span>
         <span style={{ fontSize:11, color:THEME.text2, flex:1, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{tx.name || ""}</span>
         <span className="num" style={{ fontSize:11, color:THEME.text3, flexShrink:0 }}>
@@ -2915,25 +2917,29 @@ function DeleteConfirmOverlay({ tx, portfolio, onConfirm, onCancel }) {
 }
 
 // ─── TransactionList ──────────────────────────────────────────────────────────
+// Badge text for BUY / SELL / MIX
+const txTypeLabel = (t, type) => t(`txType.${type}`);
+
+// Labels and tips: txCols.<key> / txCols.<key>Tip
 const TX_COLS_DEFAULT = [
-  { key:"type",         label:"Type",          width:64,  sortable:true  },
-  { key:"symbol",       label:"Symbol",        width:80,  sortable:true  },
-  { key:"name",         label:"Name",          width:180, sortable:true  },
-  { key:"date",         label:"Date",          width:100, sortable:true  },
-  { key:"quantity",     label:"Qty",           width:72,  sortable:true  },
-  { key:"price",        label:"Buy Price",     width:90,  sortable:true,  tip:"The price per share at the time of purchase, in the original transaction currency." },
-  { key:"cost",         label:"Cost Basis",    width:100, sortable:true,  tip:"Total amount invested (quantity × buy price), converted to USD at the purchase-date exchange rate. This is your baseline for calculating gains and losses." },
-  { key:"curPrice",     label:"Cur. Price",    width:90,  sortable:true  },
-  { key:"curValue",     label:"Cur. Value",    width:100, sortable:true,  tip:"Current market value of your position (quantity × current price in USD)." },
-  { key:"glPct",        label:"G/L %",         width:82,  sortable:true,  tip:"Net Gain / Loss percentage: (current value − cost basis) ÷ cost basis. Unrealised — reflects what you'd make if you sold today." },
-  { key:"glAbs",        label:"Net G/L",       width:96,  sortable:true,  tip:"Net Gain / Loss in your display currency: current value minus cost basis. Unrealised — no taxes or fees deducted." },
-  { key:"prdPct",       label:"Period %",      width:82,  sortable:true,  tip:"Return over the selected period while you held the position. Deposits and withdrawals do not count as performance." },
-  { key:"prdAbs",       label:"Period",        width:96,  sortable:true,  tip:"Gain or loss in the selected period. Shares bought during the period count from their purchase price, sold shares up to their sale price." },
-  { key:"pe",           label:"P/E",           width:64,  sortable:true,  tip:"Price-to-Earnings ratio (trailing 12 months). Measures how much investors pay per dollar of earnings. High P/E can indicate growth expectations or overvaluation." },
-  { key:"divYield",     label:"Div. Yield",    width:80,  sortable:true,  tip:"Annual dividend yield: total annual dividends per share ÷ current price. Shows income return as a percentage of your investment." },
-  { key:"exDate",       label:"Ex-Date",       width:90,  sortable:false, tip:"Ex-Dividend Date: you must own the stock before this date to receive the next dividend payment." },
-  { key:"links",        label:"Links",         width:68,  sortable:false },
-  { key:"actions",      label:"",              width:56,  sortable:false },
+  { key:"type",         width:72,  sortable:true  },
+  { key:"symbol",       width:80,  sortable:true  },
+  { key:"name",         width:180, sortable:true  },
+  { key:"date",         width:100, sortable:true  },
+  { key:"quantity",     width:72,  sortable:true  },
+  { key:"price",        width:90,  sortable:true,  tip:true },
+  { key:"cost",         width:100, sortable:true,  tip:true },
+  { key:"curPrice",     width:90,  sortable:true  },
+  { key:"curValue",     width:100, sortable:true,  tip:true },
+  { key:"glPct",        width:82,  sortable:true,  tip:true },
+  { key:"glAbs",        width:96,  sortable:true,  tip:true },
+  { key:"prdPct",       width:82,  sortable:true,  tip:true },
+  { key:"prdAbs",       width:96,  sortable:true,  tip:true },
+  { key:"pe",           width:64,  sortable:true,  tip:true },
+  { key:"divYield",     width:80,  sortable:true,  tip:true },
+  { key:"exDate",       width:90,  sortable:false, tip:true },
+  { key:"links",        width:68,  sortable:false },
+  { key:"actions",      width:56,  sortable:false },
 ];
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -3759,7 +3765,7 @@ function PerformanceView({ portfolios, allTransactions, currency, rates, quotes,
                       background: isBuy ? "rgba(74,222,128,0.12)" : "rgba(248,113,113,0.12)",
                       color: isBuy ? THEME.green : THEME.red,
                       border:`1px solid ${isBuy ? "rgba(74,222,128,0.2)" : "rgba(248,113,113,0.2)"}`,
-                      flexShrink:0 }}>{tx.type}</span>
+                      flexShrink:0 }}>{txTypeLabel(t, tx.type)}</span>
                     <div style={{ flex:1, minWidth:0 }}>
                       <div style={{ fontFamily:THEME.mono, fontWeight:700, fontSize:12, color:THEME.text1 }}>{tx.symbol}</div>
                       <div style={{ fontSize:10, color:THEME.text2, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{tx.name}</div>
@@ -3810,7 +3816,7 @@ function PerformanceView({ portfolios, allTransactions, currency, rates, quotes,
                 <span style={{ padding:"1px 6px", borderRadius:2, fontSize:9, fontWeight:700, marginLeft:"auto",
                   background: isBuy ? "rgba(74,222,128,0.12)" : "rgba(248,113,113,0.12)",
                   color: isBuy ? THEME.green : THEME.red,
-                  border:`1px solid ${isBuy?"rgba(74,222,128,0.25)":"rgba(248,113,113,0.25)"}` }}>{tx.type}</span>
+                  border:`1px solid ${isBuy?"rgba(74,222,128,0.25)":"rgba(248,113,113,0.25)"}` }}>{txTypeLabel(t, tx.type)}</span>
               </div>
               <div style={{ fontSize:10, color:THEME.text3, marginBottom:6 }}>{fmtDate(m.date)}</div>
               <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:"4px 8px" }}>
@@ -4624,11 +4630,11 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
         borderBottom:`1px solid ${THEME.border2}`, flexShrink:0,
       }}>
         {[
-          [groupingMode ? "Positions" : "Transactions", groupingMode ? groupedData.filter(g => !g._closed).length : allTxFlat.length, null, null],
-          ["Total Cost",    `${cSym}${((totalCost*rate)/1000).toFixed(1)}K`, null, "Total cost basis across all positions at purchase-date FX rates."],
-          ["Current Value", `${cSym}${((totalValue*rate)/1000).toFixed(1)}K`, null, "Current market value of all positions."],
-          ["Total G/L",     `${totalGL>=0?"+":"−"}${cSym}${(Math.abs(totalGL*rate)/1000).toFixed(1)}K (${totalCost>0?((totalGL/totalCost)*100).toFixed(1):0}%)`, totalGL>=0?THEME.green:THEME.red, "Net unrealised Gain / Loss: current value minus total cost basis. Does not account for taxes or transaction fees."],
-          ...(hasPrdGL?[[`${period==="Intraday"?"1D":period} G/L`, `${totalPrdGL>=0?"+":"−"}${cSym}${(Math.abs(totalPrdGL*rate)/1000).toFixed(1)}K`, totalPrdGL>=0?THEME.green:THEME.red, t("summary.periodGainTip")]]:[]),
+          [t(groupingMode ? "txList.positions" : "txList.transactions"), groupingMode ? groupedData.filter(g => !g._closed).length : allTxFlat.length, null, null],
+          [t("summary.totalCost"),    `${cSym}${((totalCost*rate)/1000).toFixed(1)}K`, null, t("summary.costTip")],
+          [t("summary.totalValue"), `${cSym}${((totalValue*rate)/1000).toFixed(1)}K`, null, t("summary.valueTip")],
+          [t("summary.netGl"),     `${totalGL>=0?"+":"−"}${cSym}${(Math.abs(totalGL*rate)/1000).toFixed(1)}K (${totalCost>0?((totalGL/totalCost)*100).toFixed(1):0}%)`, totalGL>=0?THEME.green:THEME.red, t("summary.netGlTip")],
+          ...(hasPrdGL?[[`${period==="Intraday"?"1D":period} ${t("summary.gl")}`, `${totalPrdGL>=0?"+":"−"}${cSym}${(Math.abs(totalPrdGL*rate)/1000).toFixed(1)}K`, totalPrdGL>=0?THEME.green:THEME.red, t("summary.periodGainTip")]]:[]),
         ].map(([l,v,c,tip])=>(
           <div key={l}>
             <div style={{fontSize:9,color:THEME.text3,textTransform:"uppercase",letterSpacing:".07em",marginBottom:2,display:"flex",alignItems:"center",gap:2}}>
@@ -4648,7 +4654,7 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
               color: groupingMode ? THEME.surface : THEME.text3,
               cursor:"pointer", fontFamily:THEME.font, transition:"all 0.15s",
             }}
-          >{groupingMode ? "⊕ Grouped" : "≡ Flat"}</button>
+          >{groupingMode ? `⊕ ${t("txList.grouped")}` : `≡ ${t("txList.flat")}`}</button>
 
           {/* Column settings button */}
           <div style={{ position:"relative" }}>
@@ -4668,7 +4674,7 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
                 cursor:"pointer", fontFamily:"var(--font-sans)",
               }}
             >
-              <Settings size={11}/> Columns
+              <Settings size={11}/> {t("txList.columns")}
               {hiddenCols.size > 0 && (
                 <span style={{ background:"var(--accent)", color:"#fff", borderRadius:2, fontSize:8, fontWeight:700, padding:"0 4px", marginLeft:2 }}>
                   {hiddenCols.size}
@@ -4690,15 +4696,15 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
                   }}>
                     <div style={{ fontSize:10, fontWeight:700, color:THEME.text3, textTransform:"uppercase",
                       letterSpacing:"0.14em", padding:"0 4px 6px", borderBottom:`1px solid ${THEME.border2}`, marginBottom:6 }}>
-                      Columns
+                      {t("txList.columns")}
                     </div>
                     {TX_COLS_DEFAULT.filter(c => c.key !== "actions").map(col => {
                       const hidden = hiddenCols.has(col.key);
                       const pinned = effectivePinned.includes(col.key);
                       const alwaysOn = col.key === "type";
                       const label = col.key === "prdPct" ? `${period==="Intraday"?"1D":period} %`
-                                  : col.key === "prdAbs" ? `${period==="Intraday"?"1D":period} $`
-                                  : col.label || col.key;
+                                  : col.key === "prdAbs" ? `${period==="Intraday"?"1D":period} ${cSym}`
+                                  : t(`txCols.${col.key}`);
                       return (
                         <div key={col.key}
                           style={{ display:"flex", alignItems:"center", gap:8, padding:"4px 6px", borderRadius:2,
@@ -4711,12 +4717,12 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
                           <span style={{ flex:1, fontSize:12, color:"var(--fg-2)", cursor: alwaysOn ? "default" : "pointer" }}
                             onClick={() => !alwaysOn && toggleHidden(col.key)}>
                             {label}
-                            {alwaysOn && <span style={{ fontSize:9, color:THEME.text3, marginLeft:4 }}>always visible</span>}
+                            {alwaysOn && <span style={{ fontSize:9, color:THEME.text3, marginLeft:4 }}>{t("txList.always")}</span>}
                           </span>
                           <button
                             onClick={() => togglePinned(col.key)}
                             disabled={alwaysOn || hidden}
-                            title={pinned && !alwaysOn ? "Unpin column" : "Pin column to left"}
+                            title={pinned && !alwaysOn ? t("txList.unpin") : t("txList.pin")}
                             style={{ background:"none", border:"none", cursor: (alwaysOn || hidden) ? "default" : "pointer",
                               padding:"1px 3px", borderRadius:2, display:"flex", alignItems:"center",
                               color: pinned ? "var(--accent)" : "var(--fg-3)", opacity: (alwaysOn || hidden) ? 0.3 : 1 }}>
@@ -4729,7 +4735,7 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
                       style={{ width:"100%", marginTop:8, padding:"5px 8px", borderRadius:2,
                         border:`1px solid ${THEME.border}`, background:"none", cursor:"pointer",
                         fontSize:11, color:THEME.text3, fontFamily:"var(--font-sans)" }}>
-                      Reset to defaults
+                      {t("txList.reset")}
                     </button>
                   </div>
                 );
@@ -4738,7 +4744,7 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
             )}
           </div>
 
-          <span style={{fontSize:10,color:THEME.text3}}>Drag column edges to resize · Click headers to sort</span>
+          <span style={{fontSize:10,color:THEME.text3}}>{t("txList.hint")}</span>
         </div>
       </div>
       )}
@@ -4757,10 +4763,10 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
                   <span style={{ display:"inline-flex", alignItems:"center", gap:3 }}>
                     {(() => {
                       const lbl = col.key==="prdPct" ? `${period==="Intraday"?"1D":period} %`
-                               : col.key==="prdAbs" ? `${period==="Intraday"?"1D":period} $`
-                               : col.label;
+                               : col.key==="prdAbs" ? `${period==="Intraday"?"1D":period} ${cSym}`
+                               : col.key === "actions" ? "" : t(`txCols.${col.key}`);
                       return col.tip
-                        ? <LabelTip text={col.tip} width={240}>{lbl}</LabelTip>
+                        ? <LabelTip text={t(`txCols.${col.key}Tip`)} width={240}>{lbl}</LabelTip>
                         : lbl;
                     })()}
                   </span>
@@ -4802,7 +4808,7 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
                             fontSize:9, lineHeight:1 }}
                           onMouseEnter={e=>e.currentTarget.style.color=THEME.accent}
                           onMouseLeave={e=>e.currentTarget.style.color=THEME.text3}
-                          title={isExpanded ? "Collapse" : "Expand transactions"}
+                          title={t(isExpanded ? "txList.collapse" : "txList.expand")}
                         >{isExpanded ? "▼" : "▶"}</button>
                         <span style={{
                           padding:"2px 5px", borderRadius:2, fontSize:9, fontWeight:700,
@@ -4811,7 +4817,7 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
                           color: grp.type==="MIX" ? THEME.text3 : isBuy ? THEME.green : THEME.red,
                           border:`1px solid ${grp.type==="MIX" ? "rgba(148,163,184,0.2)"
                                            : isBuy ? "rgba(74,222,128,0.2)" : "rgba(248,113,113,0.2)"}`,
-                        }}>{grp.type==="MIX" ? "MIX" : grp.type}</span>
+                        }}>{txTypeLabel(t, grp.type)}</span>
                       </div>
                     );
                     case "symbol": return (
@@ -4839,7 +4845,7 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
                         style={{ color:THEME.yellow, marginLeft:4 }}>⚠</span>}</span>);
                     case "price": return grp._avgBuyPriceUSD != null ? (
                       <span style={{ fontFamily:THEME.mono, fontSize:11, color:THEME.text2 }}>
-                        <span style={{ fontSize:9, color:THEME.text3, marginRight:2 }}>avg</span>
+                        <span style={{ fontSize:9, color:THEME.text3, marginRight:2 }}>{t("txList.avg")}</span>
                         ${grp._avgBuyPriceUSD.toFixed(2)}
                       </span>
                     ) : <span style={{color:THEME.text3}}>—</span>;
@@ -4906,7 +4912,7 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
                     );
                     case "actions": return (
                       <button onClick={()=>onRefreshSymbol && onRefreshSymbol(grp.symbol)}
-                        title={`Refresh ${grp.symbol}`}
+                        title={t("txList.refresh", { symbol:grp.symbol })}
                         style={{ background:"none",border:"none",cursor:"pointer",color:THEME.text3,
                           padding:4,display:"flex",borderRadius:2,transition:"color 0.12s" }}
                         onMouseEnter={e=>e.currentTarget.style.color=THEME.accent}
@@ -4944,7 +4950,7 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
                   case "type": return (
                     <button
                       onClick={() => onRefreshSymbol && onRefreshSymbol(tx.symbol)}
-                      title={`Refresh ${tx.symbol} quote`}
+                      title={t("txList.refresh", { symbol:tx.symbol })}
                       style={{
                         padding:"2px 7px", borderRadius:2, fontSize:9, fontWeight:700,
                         background:txIsBuy?"rgba(74,222,128,0.12)":"rgba(248,113,113,0.12)",
@@ -4963,7 +4969,7 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
                         e.currentTarget.style.boxShadow="none";
                       }}
                     >
-                      {tx.type}
+                      {txTypeLabel(t, tx.type)}
                       <span style={{ fontSize:8, opacity:0.6 }}>⟳</span>
                     </button>
                   );
@@ -5102,7 +5108,7 @@ function TransactionList({ portfolios, allTransactions, rates, quotes, onDelete,
             <tr style={{ height:36, background:THEME.surface, borderTop:`2px solid ${THEME.border}` }}>
               {orderedCols.map((col,ci)=>(
                 <td key={col.key} style={{ ...tdStyle(col, THEME.surface), fontFamily:THEME.mono, fontSize:11, fontWeight:700, color:THEME.text2 }}>
-                  {ci===0&&<span style={{color:THEME.text3,fontFamily:THEME.font,fontSize:10}}>TOTAL</span>}
+                  {ci===0&&<span style={{color:THEME.text3,fontFamily:THEME.font,fontSize:10}}>{t("txList.total")}</span>}
                   {col.key==="cost"    && `${cSym}${(totalCost*rate).toLocaleString("en-US",{maximumFractionDigits:0})}`}
                   {col.key==="curValue"&& (totalValue>0?`${cSym}${(totalValue*rate).toLocaleString("en-US",{maximumFractionDigits:0})}`:"")}
                   {col.key==="prdAbs" && hasPrdGL&&totalPrdGL!==0&&(
@@ -5405,7 +5411,7 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
       {/* Portfolio selector — add mode: choose destination; edit mode: optionally move to another portfolio */}
       {portfolios.length > 1 && (
         <div style={{ marginBottom:16 }}>
-          <FLabel>{editMode ? "Move to Portfolio" : "Portfolio"}</FLabel>
+          <FLabel>{editMode ? t("addTx.move") : "Portfolio"}</FLabel>
           <div style={{ display:"flex", gap:6, flexWrap:"wrap" }}>
             {portfolios.map(p => (
               <button key={p.id} onClick={() => setPortfolioId(p.id)} style={{
@@ -5425,10 +5431,10 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
 
       {/* Buy/Sell toggle */}
       <div style={{ display:"flex", gap:8, marginBottom:12 }}>
-        {["buy","sell"].map(t => (
-          <button key={t} onClick={() => setType(t)}
-            className={"rail-density-btn" + (type===t ? " active" : "")}
-            style={{ padding:"7px 0", fontSize:12, textTransform:"uppercase", letterSpacing:"0.14em" }}>{t==="buy"?"▲ Buy":"▼ Sell"}</button>
+        {["buy","sell"].map(side => (
+          <button key={side} onClick={() => setType(side)}
+            className={"rail-density-btn" + (type===side ? " active" : "")}
+            style={{ padding:"7px 0", fontSize:12, textTransform:"uppercase", letterSpacing:"0.14em" }}>{side==="buy" ? `▲ ${t("rebalance.buy")}` : `▼ ${t("rebalance.sell")}`}</button>
         ))}
       </div>
 
@@ -5481,12 +5487,12 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
         {/* Row 1: Date | Symbol  — date first so lookup fires with correct date */}
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
           <div>
-            <FLabel>{purchaseMode==="recurring" ? "Start Date" : "Purchase Date"}</FLabel>
+            <FLabel>{t(purchaseMode==="recurring" ? "addTx.start" : "addTx.date")}</FLabel>
             <FInput type="date" value={date}
               onChange={e => { setDate(e.target.value); setLookupMsg(""); setPriceEdited(false); }}/>
           </div>
           <div>
-            <FLabel>Symbol</FLabel>
+            <FLabel>{t("addTx.symbol")}</FLabel>
             <FInput placeholder="AAPL, NESN.SW…" value={symbol}
               style={{ textTransform:"uppercase", fontFamily:THEME.mono, fontWeight:700 }}
               onChange={e => { setSymbol(e.target.value.toUpperCase()); setError(""); setLookupMsg(""); }}/>
@@ -5497,11 +5503,11 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
         {purchaseMode === "recurring" && (
           <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
             <div>
-              <FLabel>End Date</FLabel>
+              <FLabel>{t("addTx.end")}</FLabel>
               <FInput type="date" value={endDate} onChange={e => setEndDate(e.target.value)}/>
             </div>
             <div>
-              <FLabel><LabelTip i18nKey="tips.recurrence" width={200}>Periodicity</LabelTip></FLabel>
+              <FLabel><LabelTip i18nKey="tips.recurrence" width={200}>{t("addTx.rhythm")}</LabelTip></FLabel>
               <FSelect value={periodicity} onChange={e => setPeriodicity(e.target.value)}>
                 {PERIODICITY_OPTIONS.map(o => (
                   <option key={o.value} value={o.value}>{t(o.labelKey)} — {t(o.descKey)}</option>
@@ -5513,7 +5519,7 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
         {/* Row 2: Company name + lookup status */}
         <div>
           <FLabel>
-            Company Name <span style={{ fontWeight:400, opacity:0.5 }}>(optional)</span>
+            {t("addTx.name")} <span style={{ fontWeight:400, opacity:0.5 }}>{t("addTx.optional")}</span>
             {lookupBusy && (
               <span className="spin" style={{ marginLeft:8, fontSize:10, color:THEME.accent }}>⟳</span>
             )}
@@ -5528,16 +5534,16 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
               </span>
             )}
             {lookupErr && !lookupBusy && (
-              <span style={{ marginLeft:8, fontSize:9, color:THEME.red }}>⚠ not found</span>
+              <span style={{ marginLeft:8, fontSize:9, color:THEME.red }}>⚠ {t("addTx.notFound")}</span>
             )}
           </FLabel>
-          <FInput placeholder="Auto-filled from symbol…" value={name} onChange={e => setName(e.target.value)}/>
+          <FInput placeholder={t("addTx.namePh")} value={name} onChange={e => setName(e.target.value)}/>
         </div>
         {/* ISIN */}
         <div>
-          <FLabel><LabelTip i18nKey="tips.isin" width={240}>ISIN</LabelTip> <span style={{ fontWeight:400, opacity:0.5 }}>(optional)</span></FLabel>
+          <FLabel><LabelTip i18nKey="tips.isin" width={240}>ISIN</LabelTip> <span style={{ fontWeight:400, opacity:0.5 }}>{t("addTx.optional")}</span></FLabel>
           <div style={{ display:"flex", gap:6 }}>
-            <FInput placeholder="e.g. US0378331005" value={isin}
+            <FInput placeholder={t("addTx.isinPh")} value={isin}
               style={{ fontFamily:THEME.mono, letterSpacing:"0.05em", flex:1 }}
               onChange={e => { setIsin(e.target.value.toUpperCase().trim()); setIsinCandidates(null); }}
               onKeyDown={e => e.key==="Enter" && isin.length>=12 && handleIsinLookup()}/>
@@ -5600,7 +5606,7 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
           )}
 
           <div style={{ fontSize:10, color:THEME.text3, marginTop:3 }}>
-            Find on your broker's site or{' '}
+            {t("addTx.isinHint")}{" "}
             <a href="https://www.isin.org" target="_blank" rel="noreferrer"
                style={{ color:THEME.accent, textDecoration:"none" }}>isin.org</a>
           </div>
@@ -5609,7 +5615,7 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
         {purchaseMode === "single" ? (
           <div style={{ display:"grid", gridTemplateColumns:"1fr auto", gap:12, alignItems:"flex-end" }}>
             <div>
-              <FLabel>Quantity</FLabel>
+              <FLabel>{t("addTx.qty")}</FLabel>
               <FInput type="number" min="0" step="any" placeholder="0" value={qty} onChange={e => setQty(e.target.value)}/>
             </div>
             <button onClick={() => { setPriceEdited(false); doLookup(symbol, date); }}
@@ -5621,13 +5627,13 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
                 color: lookupBusy ? THEME.text3 : undefined,
                 opacity:(!symbol||!date)?0.45:1,
               }}>
-              {lookupBusy ? <span className="spin">⟳</span> : "⬇ Get Price"}
+              {lookupBusy ? <span className="spin">⟳</span> : `⬇ ${t("addTx.getPrice")}`}
             </button>
           </div>
         ) : (
           <div style={{ display:"grid", gridTemplateColumns:"1fr auto", gap:12, alignItems:"flex-end" }}>
             <div>
-              <FLabel>Budget per Period</FLabel>
+              <FLabel>{t("addTx.budget")}</FLabel>
               <FInput type="number" min="0" step="any" placeholder="100.00"
                 value={budget} onChange={e => setBudget(e.target.value)}/>
             </div>
@@ -5641,7 +5647,7 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
                   color: lookupBusy ? THEME.text3 : undefined,
                   opacity:(!symbol||!date)?0.45:1,
                 }}>
-                {lookupBusy ? <span className="spin">⟳</span> : "⬇ Get Price"}
+                {lookupBusy ? <span className="spin">⟳</span> : `⬇ ${t("addTx.getPrice")}`}
               </button>
               {fracQty != null && (
                 <span style={{ fontSize:10, fontFamily:THEME.mono, color:THEME.text3, whiteSpace:"nowrap" }}>
@@ -5654,7 +5660,7 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
         {/* Row 4: Price | Currency */}
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
           <div style={{ position:"relative" }}>
-            <FLabel><LabelTip i18nKey="tips.buyPrice" width={220}>Price per Share</LabelTip></FLabel>
+            <FLabel><LabelTip i18nKey="tips.buyPrice" width={220}>{t("addTx.price")}</LabelTip></FLabel>
             <FInput type="number" min="0" step="any" placeholder="0.00" value={price}
               onChange={e => { setPrice(e.target.value); setPriceEdited(true); }}/>
             {lookupOk && !priceEdited && !lookupBusy && (
@@ -5666,7 +5672,7 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
             )}
           </div>
           <div>
-            <FLabel><LabelTip i18nKey="tips.currency" width={220}>Currency</LabelTip></FLabel>
+            <FLabel><LabelTip i18nKey="tips.currency" width={220}>{t("addTx.ccy")}</LabelTip></FLabel>
             <FSelect value={currency} onChange={e => setCurrency(e.target.value)}>
               {["USD","EUR","GBP","CHF","JPY","CAD","AUD","HKD","CNY","SGD","SEK","NOK","DKK"].map(c => <option key={c} value={c}>{c}</option>)}
             </FSelect>
@@ -5723,7 +5729,7 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
               background:"var(--surface-2)" }}>
               <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:6 }}>
                 <span style={{ fontSize:10, fontWeight:700, color:THEME.text3, letterSpacing:"0.05em" }}>
-                  ↻ GEPLANT, NOCH NICHT FÄLLIG ({futureRecurDates.length})
+                  ↻ {t("addTx.planned")} ({futureRecurDates.length})
                 </span>
                 <span style={{ fontSize:10, fontFamily:THEME.mono, color:THEME.text3 }}>
                   {((parseFloat(budget)||0) * futureRecurDates.length).toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})} {currency}
@@ -5747,18 +5753,18 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
       )}
       {purchaseMode === "recurring" && date && endDate && date > endDate && (
         <div style={{ fontSize:11, color:THEME.red, marginTop:10 }}>
-          ⚠ Start Date muss vor End Date liegen
+          ⚠ {t("addTx.order")}
         </div>
       )}
       {purchaseMode === "recurring" && recurDates.length > 0 && pastRecurDates.length === 0 && (
         <div style={{ fontSize:11, color:"#f59e0b", marginTop:10 }}>
-          ⚠ Alle Termine liegen in der Zukunft — noch keine Käufe zum Buchen
+          ⚠ {t("addTx.future")}
         </div>
       )}
 
       {error && <div style={{ fontSize:12, color:THEME.red, marginTop:10 }}>{error}</div>}
       <div style={{ display:"flex", gap:10, marginTop:20 }}>
-        <button onClick={onClose} className="btn" style={{ flex:1 }}>Cancel</button>
+        <button onClick={onClose} className="btn" style={{ flex:1 }}>{t("common.cancel")}</button>
         <button onClick={handleAdd}
           disabled={purchaseMode==="single"
             ? (!symbol||!qty||!price||busy)
@@ -5770,10 +5776,10 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
               : (!symbol||!budget||!price||pastRecurDates.length===0||busy)
             ) ? 0.5 : 1 }}>
           {busy
-            ? `Saving…`
+            ? t("addTx.saving")
             : purchaseMode==="recurring"
-              ? `✓ ${pastRecurDates.length} Kauf${pastRecurDates.length!==1?"käufe":""} buchen`
-              : editMode ? "Save Changes" : `Add ${type==="buy"?"Buy":"Sell"}`}
+              ? `✓ ${t("addTx.book", { count:pastRecurDates.length })}`
+              : t(editMode ? "addTx.save" : type==="buy" ? "addTx.addBuy" : "addTx.addSell")}
         </button>
       </div>
     </Modal>
@@ -5784,6 +5790,7 @@ function AddTxModal({ onClose, onAdd, rates, portfolios, defaultPortfolioId, ini
 // ADD PORTFOLIO MODAL
 // ════════════════════════════════════════════════════════════════════════════
 function AddPortfolioModal({ onClose, onAdd }) {
+  const { t } = useTranslation();
   const [name, setName] = useState("");
   const [color, setColor] = useState(PORTFOLIO_COLORS[0]);
   const [busy, setBusy] = useState(false);
@@ -5796,16 +5803,16 @@ function AddPortfolioModal({ onClose, onAdd }) {
   };
 
   return (
-    <Modal title="New Portfolio" onClose={onClose} width={360}>
+    <Modal title={t("newPf.title")} onClose={onClose} width={360}>
       <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
         <div>
-          <FLabel>Portfolio Name</FLabel>
-          <FInput placeholder="e.g. Tech Growth, ETF Core…" value={name}
+          <FLabel>{t("newPf.name")}</FLabel>
+          <FInput placeholder={t("newPf.ph")} value={name}
             onChange={e => setName(e.target.value)}
             onKeyDown={e => e.key==="Enter" && handle()}/>
         </div>
         <div>
-          <FLabel>Color</FLabel>
+          <FLabel>{t("newPf.color")}</FLabel>
           <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
             {PORTFOLIO_COLORS.map(c => (
               <button key={c} onClick={() => setColor(c)} style={{
@@ -5819,10 +5826,10 @@ function AddPortfolioModal({ onClose, onAdd }) {
         </div>
       </div>
       <div style={{ display:"flex", gap:10, marginTop:20 }}>
-        <button onClick={onClose} className="btn" style={{ flex:1 }}>Cancel</button>
+        <button onClick={onClose} className="btn" style={{ flex:1 }}>{t("common.cancel")}</button>
         <button onClick={handle} disabled={!name.trim()||busy}
           className="btn primary" style={{ flex:2, opacity:!name.trim()?0.5:1 }}>
-          {busy?"Creating…":"Create Portfolio"}
+          {busy ? t("addTx.saving") : t("common.create")}
         </button>
       </div>
     </Modal>
@@ -5957,13 +5964,13 @@ function SettingsModal({ onClose, dataSource, setDataSource, avApiKey, setAvApiK
                 {t("settings.getKey")} ↗
               </a>
             </div>
-            <FInput placeholder="Free key at alphavantage.co"
+            <FInput placeholder={t("settings.avPh")}
               value={avApiKey} onChange={e => setAvApiKey(e.target.value)}
               style={{ fontFamily:THEME.mono, fontSize:12 }}/>
             <div style={{ marginTop:10 }}>
               <div style={{ display:"flex", justifyContent:"space-between", fontSize:11,
                 color:THEME.text2, marginBottom:5 }}>
-                <span>Today's usage</span>
+                <span>{t("settings.avToday")}</span>
                 <span className="mono" style={{ color:barColor }}>{used} / {limit}</span>
               </div>
               <div style={{ height:4, borderRadius:0, background:"var(--border-2)" }}>
@@ -6354,7 +6361,7 @@ function SummaryBar({ totalValueUSD, totalCostUSD, realizedUSD, portfolioPerf, p
     <div style={{ padding:"0 16px 0 0", borderBottom:`1px solid ${THEME.border}`,
       background:THEME.surface, display:"flex", alignItems:"stretch", flexShrink:0 }}>
       {[
-        [t("summary.totalValue"), fmtVal(totalValueUSD, currency, rates), null, "Current market value of all positions across all portfolios."],
+        [t("summary.totalValue"), fmtVal(totalValueUSD, currency, rates), null, t("summary.valueTip")],
         [t("summary.totalCost"),  fmtVal(totalCostUSD,  currency, rates), null, t("summary.costTip")],
         [t("summary.netGl"),      `${totalNetGain>=0?"+":"−"}${fmtVal(Math.abs(totalNetGain),currency,rates)} (${fmtPct(totalCostUSD>0?(totalNetGain/totalCostUSD)*100:null)})`,
                           totalNetGain>=0?THEME.green:THEME.red, t("summary.netGlTip")],
@@ -6769,11 +6776,12 @@ function SaveEtfModal({ etf, onClose, user, onLogin, onSaved }) {
 
 // ── Delete Confirm Modal ─────────────────────────────────────────────────────
 function DeleteEtfModal({ etf, onConfirm, onCancel }) {
+  const { t } = useTranslation();
   return (
-    <Modal title="Remove ETF?" onClose={onCancel} width={340} zIndex={4000}
+    <Modal title={t("etf.removeTitle")} onClose={onCancel} width={340} zIndex={4000}
       footer={<div className="btn-row">
-        <button className="btn" onClick={onCancel}>Cancel</button>
-        <button className="btn danger" onClick={onConfirm}><Trash2 size={14}/> Remove</button>
+        <button className="btn" onClick={onCancel}>{t("common.cancel")}</button>
+        <button className="btn danger" onClick={onConfirm}><Trash2 size={14}/> {t("etf.remove")}</button>
       </div>}>
       <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:12,
         padding:"8px 10px", border:`1px solid ${THEME.border}`, background:THEME.surface2 }}>
@@ -6789,7 +6797,7 @@ function DeleteEtfModal({ etf, onConfirm, onCancel }) {
         </div>
       </div>
       <p style={{ fontSize:12, color:THEME.text2, margin:0, lineHeight:1.55 }}>
-        This will remove the ETF from your custom list. This action cannot be undone.
+        {t("etf.removeText")}
       </p>
     </Modal>
   );
@@ -8173,18 +8181,18 @@ function HistoricCoursesView({ currency: defaultCurrency }) {
   const handleSearch = useCallback(async () => {
     const sym   = symbol.toUpperCase().trim();
     const price = parseFloat(targetPrice);
-    if (!sym)             { setError("Please enter a symbol (e.g. AAPL, NESN.SW)"); return; }
-    if (!price || price <= 0) { setError("Please enter a valid positive price"); return; }
+    if (!sym)             { setError(t("hist.errSym")); return; }
+    if (!price || price <= 0) { setError(t("hist.errPrice")); return; }
     setError(""); setResult(null); setLoading(true);
     try {
       const data = await quotesApi.historicCourse(sym, price, currency);
       setResult(data);
       if (!data.found) {
         const c = data.closest;
-        setError(`No match within ±10%. Closest: ${c.price?.toFixed(2)} ${data.targetCurrency} on ${c.date} (${c.delta}% away).`);
+        setError(t("hist.noMatch", { price:c.price?.toFixed(2), ccy:data.targetCurrency, date:c.date, delta:c.delta }));
       }
     } catch(e) {
-      setError(e.message || "Lookup failed — check the symbol and try again.");
+      setError(e.message || t("hist.failed"));
     } finally { setLoading(false); }
   }, [symbol, targetPrice, currency]);
 
@@ -8258,28 +8266,28 @@ function HistoricCoursesView({ currency: defaultCurrency }) {
     <div style={{ flex:1, overflow:"auto", padding:"28px 32px", display:"flex", flexDirection:"column", gap:20 }}>
       {/* Header */}
       <div>
-        <div style={{ fontSize:16, fontWeight:700, color:THEME.text1, marginBottom:4 }}>Historic Courses</div>
-        <div style={{ fontSize:12, color:THEME.text3 }}>Find the earliest date a stock traded at a given price level</div>
+        <div style={{ fontSize:16, fontWeight:700, color:THEME.text1, marginBottom:4 }}>{t("hist.title")}</div>
+        <div style={{ fontSize:12, color:THEME.text3 }}>{t("hist.sub")}</div>
       </div>
 
       {/* Input card */}
       <div style={{ background:THEME.surface, border:`1px solid ${THEME.border}`, borderRadius:0, padding:22 }}>
         <div style={{ display:"flex", gap:14, alignItems:"flex-end", flexWrap:"wrap" }}>
           <div style={{ flex:"1 1 160px", minWidth:120 }}>
-            <FLabel>Symbol</FLabel>
+            <FLabel>{t("addTx.symbol")}</FLabel>
             <FInput placeholder="AAPL, NESN.SW…" value={symbol}
               style={{ textTransform:"uppercase", fontFamily:THEME.mono, fontWeight:700 }}
               onChange={e => { setSymbol(e.target.value.toUpperCase()); setError(""); }}
               onKeyDown={e => e.key === "Enter" && handleSearch()}/>
           </div>
           <div style={{ flex:"1 1 130px", minWidth:100 }}>
-            <FLabel>Target Price</FLabel>
-            <FInput placeholder="e.g. 28.50" value={targetPrice} type="number" min="0" step="0.01"
+            <FLabel>{t("hist.target")}</FLabel>
+            <FInput placeholder={t("hist.targetPh")} value={targetPrice} type="number" min="0" step="0.01"
               onChange={e => { setTargetPrice(e.target.value); setError(""); }}
               onKeyDown={e => e.key === "Enter" && handleSearch()}/>
           </div>
           <div style={{ flex:"0 0 auto" }}>
-            <FLabel>Currency</FLabel>
+            <FLabel>{t("addTx.ccy")}</FLabel>
             <div style={{ display:"flex", gap:4 }}>
               {Object.keys(CCY_SYM).map(c => (
                 <button key={c} onClick={() => setCurrency(c)} style={{
@@ -8299,7 +8307,7 @@ function HistoricCoursesView({ currency: defaultCurrency }) {
             color: loading ? THEME.text3 : "#fff",
             borderRadius:2, fontSize:13, fontWeight:700, fontFamily:THEME.font,
             transition:"background 0.15s", alignSelf:"flex-end",
-          }}>{loading ? "Searching…" : "Search"}</button>
+          }}>{loading ? t("etf.searching") : t("palette.title")}</button>
         </div>
         {error && (
           <div style={{ marginTop:14, padding:"10px 14px",
@@ -8322,16 +8330,16 @@ function HistoricCoursesView({ currency: defaultCurrency }) {
           </div>
           <div style={{ display:"flex", gap:28, flexWrap:"wrap" }}>
             {[
-              { label:"Earliest Match",
+              { label:t("hist.first"),
                 value: new Date(result.date + "T12:00:00").toLocaleDateString("en-GB",
                          { day:"numeric", month:"long", year:"numeric" }),
                 color: THEME.text1 },
-              { label:"Price on That Day",
+              { label:t("hist.price"),
                 value: `${CCY_SYM[result.targetCurrency] ?? result.targetCurrency} ${result.matchedPrice.toFixed(2)}`,
                 color: THEME.accent },
-              { label:"Tolerance Applied", value:`±${result.tolerancePct}%`, color: THEME.text2 },
+              { label:t("hist.tol"), value:`±${result.tolerancePct}%`, color: THEME.text2 },
               ...(result.stockCurrency !== result.targetCurrency ? [{
-                label: `FX on That Day (${result.stockCurrency}/${result.targetCurrency})`,
+                label: `${t("hist.fx")} (${result.stockCurrency}/${result.targetCurrency})`,
                 value: result.fxRateOnDate.toFixed(4),
                 color: THEME.text2,
               }] : []),
@@ -8348,7 +8356,7 @@ function HistoricCoursesView({ currency: defaultCurrency }) {
           <div style={{ height:1, background:THEME.border2, margin:"18px 0 14px" }}/>
           <div style={{ fontSize:10, fontWeight:700, color:THEME.text3, textTransform:"uppercase",
             letterSpacing:"0.14em", marginBottom:10 }}>
-            Stock Splits Since {result.date}
+            {t("hist.splits", { date:result.date })}
           </div>
           {result.splits.length === 0
             ? <div style={{ fontSize:13, color:THEME.text3 }}>{t("empty.noSplits")}</div>
@@ -8768,7 +8776,7 @@ export default function App() {
   // ── Quote fetching ────────────────────────────────────────────────────────
   const fetchQuotes = useCallback(async (syms, force=false) => {
     if (!syms.length) return;
-    setFetchStatus(`Fetching ${syms.length} symbols…`);
+    setFetchStatus(t("shell.fetching", { n:syms.length }));
     setApiStatus("testing");
     try {
       const result = await quotesApi.batch(syms, dataSource, avApiKey, force);
@@ -9066,7 +9074,7 @@ export default function App() {
     <div style={{ height:"100%", background:THEME.bg, display:"flex",
       alignItems:"center", justifyContent:"center" }}>
       <div style={{ color:THEME.text3, fontSize:14 }}>
-        <span className="spin">⟳</span> Loading {user.username}…
+        <span className="spin">⟳</span> {t("common.loading")}
       </div>
     </div>
   );
@@ -9132,13 +9140,13 @@ export default function App() {
                       : { background:"rgba(248,113,113,0.1)", borderColor:"rgba(248,113,113,0.25)", color:THEME.red })
                 }}>
                   <span style={{ fontSize:6 }}>●</span>
-                  {apiStatus==="testing" ? "Fetching…" : apiStatus==="stale" ? "⚠ Stale" : "Error"}
+                  {t(apiStatus==="testing" ? "common.loading" : apiStatus==="stale" ? "shell.stale" : "common.error")}
                 </div>
               )}
               {/* Last Update timestamp */}
               {lastUpdated && apiStatus !== "testing" && (
                 <div className="updated">
-                  <span style={{ opacity:0.5 }}>Updated</span>
+                  <span style={{ opacity:0.5 }}>{t("shell.updated")}</span>
                   <span style={{ fontFamily:THEME.mono, color:THEME.text2, fontWeight:600 }}>
                     {lastUpdated.toLocaleString("de-CH", {
                       day:"2-digit", month:"2-digit", year:"numeric",
@@ -9160,7 +9168,7 @@ export default function App() {
                   <button onClick={() => setShowVergleich(v => !v)} className="btn"
                     style={{ padding:"4px 11px", fontSize:10,
                       borderColor: (benchSymbols.length + instrOverlays.length) > 0 ? "var(--fg-1)" : undefined }}>
-                    + Vergleich{(benchSymbols.length + instrOverlays.length) > 0
+                    + {t("shell.compare")}{(benchSymbols.length + instrOverlays.length) > 0
                       ? ` (${benchSymbols.length + instrOverlays.length})` : ""}
                   </button>
                   {showVergleich && (
@@ -9213,7 +9221,7 @@ export default function App() {
                       {(benchSymbols.length + instrOverlays.length) > 0 && (
                         <button className="btn danger" onClick={() => { setBenchSymbols([]); setInstrOverlays([]); }}
                           style={{ marginTop:12, fontSize:10, width:"100%" }}>
-                          Alle entfernen
+                          {t("shell.clear")}
                         </button>
                       )}
                     </div>
@@ -9239,7 +9247,7 @@ export default function App() {
             <div style={{ padding:"5px 22px", background:"rgba(248,113,113,0.06)",
               borderBottom:"1px solid rgba(248,113,113,0.15)", flexShrink:0 }}>
               <span style={{ fontSize:10, color:THEME.red }}>
-                ⚠ Failed: {Object.entries(fetchErrors).slice(0,3).map(([k,v])=>`${k}: ${v}`).join(" · ")}
+                ⚠ {t("shell.failed")}: {Object.entries(fetchErrors).slice(0,3).map(([k,v])=>`${k}: ${v}`).join(" · ")}
               </span>
             </div>
           )}
@@ -9433,7 +9441,7 @@ export default function App() {
           <div style={{ padding:"4px 22px", borderTop:`1px solid ${THEME.border2}`,
             display:"flex", alignItems:"center", gap:8, flexShrink:0 }}>
             <span style={{ fontSize:9, color:"rgba(59,130,246,0.4)" }}>
-              v3 · {user.username} · {activePortfolios.length}/{portfolios.length} portfolios active · {allNodes.length} positions
+              v3 · {user.username} · {t("shell.footer", { active:activePortfolios.length, all:portfolios.length, n:aggregatedNodes.length })}
             </span>
             <span style={{ marginLeft:"auto", fontSize:9, color:THEME.text3 }}>
               {ratesSource==="fallback" && "⚠ FX fallback · "}
