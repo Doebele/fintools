@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Self-hosted portfolio tracker. Node 22 + Express + better-sqlite3 backend talking to a Vite-built React 18 SPA, both packaged as Docker containers and orchestrated via `docker-compose`. Designed to run on a Synology NAS but works anywhere Docker does.
 
-There are **no tests, no linter, no TypeScript, no CI pipeline**. The repo is two large files (`backend/server.js` ~2,600 lines, `frontend/src/App.jsx` ~9,200 lines) plus Docker plumbing.
+Tests exist only for the portfolio metrics (`cd frontend && npm test`). There is **no linter, no TypeScript, no CI pipeline**. The repo is two large files (`backend/server.js` ~2,600 lines, `frontend/src/App.jsx` ~9,200 lines) plus Docker plumbing.
 
 The `feat/portfolio-pal-ui` branch (i18n DE/EN, light/dark theming, ETF Screener) has been merged to `main`. Active development continues on `main` via tactical commits.
 
@@ -36,6 +36,7 @@ npm run stats       # curl + pretty-print /api/stats
 # frontend/
 npm run dev         # vite dev server (port 5173) — only used for local debugging
 npm run build       # vite build → dist/   (the Dockerfile does this internally)
+npm test            # node --test: metrics.js (needs Node 22, no install)
 ```
 
 ### Iterating on code
@@ -60,6 +61,8 @@ browser  ─►  :3002  nginx (frontend)  ─►  proxy /api/  ─►  :3001 exp
 Ports are overridable: `FRONTEND_PORT` (default 3002) and `BACKEND_PORT` (default 3003 → container's 3001). Inside the docker network nginx talks to `portfolio-backend-v3:3001` directly.
 
 ### Backend (`backend/server.js`)
+
+Async route handlers are wrapped right after the DB setup: a rejection goes to the JSON error handler at the end of the file (HTTP 500) instead of ending the process.
 
 Single-file Express app organised by big ASCII-banner sections — search for `// ════` to navigate. Major sections in order:
 
@@ -126,6 +129,15 @@ Single-file React 18 app, ~9,200 lines. Navigation:
 - The router-equivalent is `activeTab` (`"holdings" | "chart" | "performance" | "transactions" | "correlation" | "montecarlo" | "rebalance" | "calendar" | "dividends"`) — search `activeTab === "X"` to find each tab's render
 - When `etfMode === true` (set at App root), the entire view switches to `EtfExplorer` instead of the portfolio views
 - Global state lives in the top-level `App` function; props are drilled (no Redux/Zustand/Context)
+
+#### Portfolio metrics (`frontend/src/metrics.js`)
+
+**The only place that computes quantity, cost basis, realised/unrealised gain, period return and volatility.** Header, holdings table, performance chart, detail page and Monte Carlo call it; never add up transactions in a component. Pure functions, covered by `frontend/test/metrics.test.mjs`; run `npm test` after every change.
+
+- Average-cost method per portfolio **and** symbol (`buildLedger`). A sell without enough shares closes only what is there; the rest is `uncoveredQty` and shows up in the "Daten prüfen" line (`checkData`).
+- Period return is time-weighted (`computeSeries` / `periodSummary`): deposits and withdrawals are no performance. All past prices use today's FX rate, so currency moves are not in it; dividends are not either.
+- No quote or no FX rate → the position is carried at cost. Never fall back to a rate of 1.
+- History is requested via `PERIOD_HISTORY_RANGE`, longer than the period, so the first day has a price for every position.
 
 #### i18n
 
@@ -256,7 +268,7 @@ Commit directly to `main` for tactical fixes; for non-trivial feature work the c
 
 So you don't go looking for them:
 
-- No tests (`*.test.js`, `*.spec.js`), no Jest/Vitest/Playwright config — the one exception is `backend/scripts/passkey-ceremony-test.js`, a manual passkey check with a software authenticator (run it against a throwaway backend; usage in its header)
+- No Jest/Vitest/Playwright config, no backend tests — besides `frontend/test/metrics.test.mjs` there is only `backend/scripts/passkey-ceremony-test.js`, a manual passkey check with a software authenticator (run it against a throwaway backend; usage in its header)
 - No ESLint / Prettier config
 - No TypeScript — both backend and frontend are plain JS
 - No CI/CD (no `.github/workflows/`, no fly/render/vercel config)

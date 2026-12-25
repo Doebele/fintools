@@ -9,6 +9,7 @@ import ReactGridLayout, { verticalCompactor } from "react-grid-layout";
 import { createScaledStrategy, transformStrategy } from "react-grid-layout/core";
 import "react-grid-layout/css/styles.css";
 import { ChevronLeft, X, Plus, RefreshCw } from "./icons.jsx";
+import { buildLedger } from "./metrics.js";
 
 const T = {
   bg:"var(--bg)", surface:"var(--surface)", surface2:"var(--surface-2)",
@@ -453,8 +454,9 @@ export default function InstrumentDetail({
   }), { qty:0, costUSD:0, valueUSD:0, glUSD:0 });
   const avgCostNative = held.qty > 0 ? held.costUSD / held.qty * nativeRate : null;
   const txSorted = useMemo(() => [...transactions].sort((a, b) => b.date.localeCompare(a.date)), [transactions]);
-  const qtyOn = useCallback(day => transactions.reduce((s, tx) =>
-    tx.date <= day ? s + (tx.type === "BUY" ? tx.quantity : -tx.quantity) : s, 0), [transactions]);
+  const qtyOn = useCallback(day => buildLedger(transactions.filter(tx => tx.date <= day))
+    .lots.reduce((s, l) => s + l.qty, 0), [transactions]);
+  const realizedUSD = useMemo(() => buildLedger(transactions).lots.reduce((s, l) => s + l.realizedUSD, 0), [transactions]);
   const portName = id => portfolios.find(p => p.id === id);
   const money = usd => fmtMoney(usd * rate, currency, loc);
   const name = info?.name || quote?.longName || quote?.shortName || symbol;
@@ -472,6 +474,7 @@ export default function InstrumentDetail({
           <Kpi label={t("detail.avgCost")} value={fmtMoney(avgCostNative, ccy, loc)}/>
           <Kpi label={t("detail.gainLoss")} value={money(held.glUSD)} color={signColor(held.glUSD)}
             sub={fmtPct(held.costUSD ? held.glUSD / held.costUSD * 100 : null, loc)}/>
+          {realizedUSD !== 0 && <Kpi label={t("summary.realized")} value={money(realizedUSD)} color={signColor(realizedUSD)}/>}
           {positions.map(p => (
             <Kpi key={p.portfolioId} label={`${t("detail.weightIn")} ${portName(p.portfolioId)?.name ?? ""}`}
               value={`${fmtNum(p.weight, 1, loc)} %`}/>

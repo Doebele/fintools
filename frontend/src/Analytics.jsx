@@ -5,6 +5,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { PieChart, ArrowLeftRight, Info, CalendarDays, BarChart2 } from "./icons.jsx";
 import * as d3 from "d3";
 import { useTranslation } from "react-i18next";
+import { portfolioVolatility, driftPercent } from "./metrics.js";
 
 // Persistent UI settings store (survives ETF switches within session)
 const _divCalSettings = { chartView: "calendar", fictValue: 10000, viewYear: new Date().getFullYear() };
@@ -609,7 +610,10 @@ const CH_EFFECTIVE_DIV_TAX  = 0.00; // Fully refundable if declared in tax retur
 const CH_CG_TAX             = 0.00; // No capital gains tax for private investors
 const CH_WEALTH_TAX_RATE    = 0.002; // ~0.2% p.a. on assets (Vermögenssteuer, canton average)
 
-export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD" }) {
+const FALLBACK_SIGMA = 0.18;  // assumption when there is no price history
+
+export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD", fetchHistory }) {
+  const { t: tl } = useTranslation();
   const rate = rates[currency] ?? 1;
   const cSym = { USD:"$", EUR:"€", CHF:"Fr.", GBP:"£" }[currency] ?? "$";
   const fmtC = (v, dec=0) => v==null?"—":`${cSym}${Math.abs(v*rate).toLocaleString("en-US",{minimumFractionDigits:dec,maximumFractionDigits:dec})}`;
@@ -620,12 +624,30 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
     [allNodes]
   );
 
-  // Estimate portfolio mu+sigma from available quote data
+  // Volatility from one year of daily closes, measured on the whole portfolio so that
+  // diversification counts. undefined = loading, null = no usable history.
+  const [history, setHistory] = useState(undefined);
+  const symbolKey = [...new Set(allNodes.map(n => n.symbol))].sort().join(",");
+  useEffect(() => {
+    if (!symbolKey) return;
+    let stale = false;
+    setHistory(undefined);
+    fetchHistory(symbolKey.split(","), "1y")
+      .then(r => { if (!stale) setHistory(r.results); })
+      .catch(() => { if (!stale) setHistory(null); });
+    return () => { stale = true; };
+  }, [symbolKey, fetchHistory]);
+  const measuredSigma = useMemo(() => {
+    const weights = {};
+    for (const n of allNodes) weights[n.symbol] = (weights[n.symbol] ?? 0) + (n.valueUSD ?? 0);
+    return portfolioVolatility(weights, history);
+  }, [allNodes, history]);
+  const sigmaLoading = history === undefined;
+
+  // Expected return: weighted 2-year price change
   const portfolioStats = useMemo(() => {
-    if (!allNodes.length || totalValueUSD <= 0) return { mu:0.09, sigma:0.15 };
-    // Weighted average of individual 2Y returns and volatilities
-    // Use 2Y change as proxy for annual return; changePct as vol proxy
-    let wMu=0, wSig=0, wTot=0;
+    if (!allNodes.length || totalValueUSD <= 0) return { mu:0.09, sigma:FALLBACK_SIGMA };
+    let wMu=0, wTot=0;
     for (const n of allNodes) {
       const q = quotes[n.symbol];
       if (!q || !n.valueUSD) continue;
@@ -633,17 +655,14 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
       // Annualised return from 2Y ref
       const ref2y = q.refs?.["2Y"];
       const annRet = ref2y && ref2y>0 ? ((q.price/ref2y)**0.5 - 1) : 0.09;
-      // Annualised vol estimate from daily changePct
-      const annSig = Math.abs(q.changePct ?? 1) / 100 * Math.sqrt(252) * 0.5 || 0.18;
       wMu  += w * Math.max(-0.3, Math.min(0.5, annRet));
-      wSig += w * Math.max(0.05, Math.min(0.8, annSig));
       wTot += w;
     }
     return {
       mu:    wTot > 0 ? wMu/wTot  : 0.09,
-      sigma: wTot > 0 ? wSig/wTot : 0.18,
+      sigma: measuredSigma ?? FALLBACK_SIGMA,
     };
-  }, [allNodes, quotes, totalValueUSD]);
+  }, [allNodes, quotes, totalValueUSD, measuredSigma]);
 
   // Weighted average dividend yield
   const divYield = useMemo(() => {
@@ -919,10 +938,11 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
                 {fmtPct(portfolioStats.mu*100)}
               </div>
               <div style={{ fontSize:10, color:C.text3, marginTop:6, display:"flex", alignItems:"center" }}>
-                Volatility (σ)<InfoTip title="Volatility (σ)" text="Annualised standard deviation estimated from daily price changes. A higher value produces a wider spread of simulation outcomes." side="bottom" width={210}/>
+                Volatility (σ)<InfoTip title="Volatility (σ)" text={tl("mc.sigmaTip")} side="bottom" width={210}/>
               </div>
               <div style={{ fontFamily:C.mono, fontSize:12, color:C.yellow, marginTop:1 }}>
-                {(portfolioStats.sigma*100).toFixed(1)}%
+                {sigmaLoading ? "…" : `${(portfolioStats.sigma*100).toFixed(1)}%`}
+                {!sigmaLoading && measuredSigma == null && <span style={{ color:C.text3, fontSize:10 }}> {tl("mc.sigmaAssumed")}</span>}
               </div>
               <div style={{ fontSize:10, color:C.text3, marginTop:6, display:"flex", alignItems:"center" }}>
                 Avg Div. Yield<InfoTip title="Average Dividend Yield" text="Weighted average dividend yield across all positions. Used to simulate dividend income — either reinvested (DRIP) or paid out as cash." side="bottom" width={210}/>
@@ -1007,7 +1027,7 @@ export function MonteCarlo({ allNodes, quotes, rates, divCache, currency = "USD"
             </div>
           </div>
 
-          <button onClick={run} disabled={running || !totalValueUSD} style={{
+          <button onClick={run} disabled={running || sigmaLoading || !totalValueUSD} style={{
             width:"100%", marginTop:16, padding:"9px 0", borderRadius:2,
             border:"none", background:running?"rgba(59,130,246,0.3)":"rgba(59,130,246,0.85)",
             color:"#fff", fontSize:12, fontWeight:700, cursor:running?"wait":"pointer",
@@ -1341,6 +1361,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
   const setTarget = (sym, pct) =>
     setTargets(prev => ({ ...prev, [sym]: { ...(prev[sym]||{}), tickerPct:pct } }));
 
+  const hasTargets = Object.values(targets).some(t => t.tickerPct > 0);
   const totalTarget = Object.values(targets).reduce((s,t)=>s+(t.tickerPct||0),0);
 
   // Volatility per symbol (annualised, 90-day)
@@ -1354,7 +1375,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
 
   // Compute rebalancing actions — weight-based or risk-based
   const actions = useMemo(() => {
-    const total = totalValueUSD + cashAdd;
+    const total = totalValueUSD + cashAdd / (rates[currency] ?? 1);  // cash is entered in the display currency
     if (total <= 0) return [];
 
     // ── Risk-based: volatility-adjusted target weights ──────────────────────
@@ -1395,7 +1416,10 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
       // High-vol assets: only rebalance if drift is larger (vol-adjusted threshold)
       const vol      = volatilities[pos.symbol];
       const volScale = rebalMode === "risk" && vol != null ? Math.min(vol / 0.25, 2.5) : 1;
-      const driftPct = cur > 0 ? ((cur - tgt) / tgt) * 100 : tgt > 0 ? -100 : 0;
+      // Nothing to compare with until the first target is set
+      const noTarget = !riskAdjTargets && !hasTargets;
+      const driftPct = noTarget ? 0 : driftPercent(cur, tgt);
+      if (noTarget) diffUSD = 0;
       // Suppress tiny adjustments for volatile assets
       if (rebalMode === "risk" && vol != null && Math.abs(driftPct) < threshold * volScale) {
         diffUSD = 0;
@@ -1418,7 +1442,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
         sector, volatility: vol, riskContrib, volScale,
       };
     });
-  }, [positions, targets, totalValueUSD, cashAdd, quotes, rates, rebalMode, volatilities, threshold]);
+  }, [positions, targets, hasTargets, totalValueUSD, cashAdd, currency, quotes, rates, rebalMode, volatilities, threshold]);
 
   const sectorGroups = useMemo(() => {
     const map = {};
@@ -1438,7 +1462,9 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
       const q = quotes[a.symbol];
       const exch = q?.exchange || "";
       let region = "US";
-      if (/\.(DE|PA|AS|MI|BR|LS|VI|HE|CO|ST|OL)$/.test(a.symbol)) region="Europe";
+      // A fund's exchange says nothing about where it invests
+      if (/^(ETF|MUTUALFUND)$/.test(q?.instrumentType ?? "")) region="Funds";
+      else if (/\.(DE|PA|AS|MI|BR|LS|VI|HE|CO|ST|OL)$/.test(a.symbol)) region="Europe";
       else if (/\.(SW|VX)$/.test(a.symbol)) region="Switzerland";
       else if (/\.(L|IL)$/.test(a.symbol)) region="UK";
       else if (/\.(T|TY)$/.test(a.symbol)) region="Japan";
@@ -2045,7 +2071,7 @@ export function RebalancingAssistant({ allNodes, quotes, rates, currency, user }
             </div>
             <div style={{ flex:1, fontSize:9, color:C.text3, fontWeight:700,
               textTransform:"uppercase", letterSpacing:"0.08em" }}>
-              {flagged.length
+              {!hasTargets && rebalMode !== "risk" ? tl("rebalance.setTargets") : flagged.length
                 ? `${flagged.length} position${flagged.length>1?"s":""} outside threshold (>${threshold}% drift)`
                 : "All positions within drift threshold ✓"}
             </div>
