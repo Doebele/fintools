@@ -345,3 +345,53 @@ export function checkData(txs, quotes, rates) {
     noRate:     held.filter(s => hasQuote(s) && priceToUSD(1, quotes[s].currency, rates) == null),
   };
 }
+
+// ── Overview ─────────────────────────────────────────────────────────────────
+
+/** Price series → return in % since the first of `dates`, one point per date. [] without a price on that day. */
+export function rebaseSeries(series, dates) {
+  const own = (series ?? []).filter(([, p]) => p > 0);
+  const out = [];
+  let i = 0, price = null, base = null;
+  for (const date of dates) {
+    while (i < own.length && own[i][0] <= date) price = own[i++][1];
+    if (price == null) return [];
+    base ??= price;
+    out.push({ date, ret: (price / base - 1) * 100 });
+  }
+  return out;
+}
+
+export const CONCENTRATION_LIMIT = 20;   // % of the portfolio in a single share
+export const TARGET_TOLERANCE    = 5;    // percentage points away from the target weight
+export const DIVIDEND_DAYS       = 45;   // how far the overview looks ahead
+const FUND_TYPES = ["ETF", "MUTUALFUND"];
+
+/**
+ * What the overview asks the user to look at. `nodes` are positions merged per symbol with
+ * `weight` in %; `targets` = { symbol: { tickerPct } } from rebalancing.
+ * Funds are left out of the concentration check, they are spread by themselves.
+ */
+export function findAttention({ nodes, targets, dividends, quotes, rates, now = Date.now() }) {
+  const byWeight = [...nodes].sort((a, b) => b.weight - a.weight);
+  const concentrated = byWeight
+    .filter(n => n.weight > CONCENTRATION_LIMIT && !FUND_TYPES.includes(quotes[n.symbol]?.instrumentType))
+    .map(n => ({ symbol: n.symbol, weight: n.weight }));
+
+  const wanted = Object.entries(targets ?? {}).filter(([, t]) => t?.tickerPct > 0);
+  const weight = Object.fromEntries(nodes.map(n => [n.symbol, n.weight]));
+  const offTarget = !wanted.length ? [] :
+    [...new Set([...nodes.map(n => n.symbol), ...wanted.map(([s]) => s)])]
+      .map(symbol => ({ symbol, diff: (weight[symbol] ?? 0) - (targets[symbol]?.tickerPct || 0) }))
+      .filter(d => Math.abs(d.diff) >= TARGET_TOLERANCE)
+      .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
+
+  const today = isoDay(now), until = isoDay(now + DIVIDEND_DAYS * DAY_MS);
+  const nextDividend = nodes
+    .map(n => ({ symbol: n.symbol, date: dividends?.[n.symbol]?.nextExDate,
+                 amountUSD: priceToUSD(dividends?.[n.symbol]?.lastAmt * n.qty || null, quotes[n.symbol]?.currency, rates) }))
+    .filter(d => d.date >= today && d.date <= until)
+    .sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
+
+  return { concentrated, offTarget, nextDividend };
+}

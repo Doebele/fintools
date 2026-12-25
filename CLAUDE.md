@@ -126,7 +126,9 @@ When debugging "stale data" issues, first check `/api/stats` for `cacheHits`/`ca
 Single-file React 18 app, ~9,200 lines. Navigation:
 
 - Search for `// ════` banners — top-level components (`LoginScreen`, `Rail`, `EtfRail`, `EtfExplorer`, `TreeMapView`, `BarChartView`, `Tooltip`, `PerformanceView`, etc.)
-- The router-equivalent is `activeTab` (`"holdings" | "chart" | "performance" | "transactions" | "correlation" | "montecarlo" | "rebalance" | "calendar" | "dividends"`) — search `activeTab === "X"` to find each tab's render
+- The router-equivalent is `activeTab`, the key of a view in `AREAS`: four areas (Übersicht, Positionen, Analyse, Planen) with up to four views each. Search `activeTab === "X"` to find a view's render. A new view goes into `AREAS` (key, `path`, label), not into a new tab; `PERIOD_VIEWS` lists the ones with period toolbar and summary bar
+- Every view has an address (`#/analysis/dividends`, detail page `?symbol=NVDA`, ETF Screener `#/etf`). An effect in `App` writes it from the state, `popstate` reads it back; change the state, never `location`
+- Start page: `frontend/src/Overview.jsx`. Its hints ("Das braucht deine Aufmerksamkeit") come from `checkData` and `findAttention` in `metrics.js`, which also holds the limits (20 % single share, 5 points off target, dividends 45 days ahead)
 - When `etfMode === true` (set at App root), the entire view switches to `EtfExplorer` instead of the portfolio views
 - Global state lives in the top-level `App` function; props are drilled (no Redux/Zustand/Context)
 

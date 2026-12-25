@@ -8,7 +8,15 @@
     "historicCourses": "Historic Courses",
     "correlation": "Correlation",
     "monteCarlo": "Monte Carlo",
-    "rebalance": "Rebalance"
+    "rebalance": "Rebalance",
+    "overview": "Overview",
+    "positions": "Holdings",
+    "analysis": "Analysis",
+    "plan": "Plan",
+    "list": "List",
+    "savingsPlans": "Savings plans",
+    "areas": "Areas",
+    "views": "Views"
   },
   "rail": {
     "lightMode": "Light",
@@ -469,5 +477,39 @@
   },
   "rebalance": {
     "setTargets": "Set target weights to see drift"
+  },
+  "overview": {
+    "attention": "Needs your attention",
+    "allGood": "Nothing to do. Bookings, prices and weights look fine.",
+    "lastDay": "on the last trading day",
+    "yourPortfolio": "Your portfolio",
+    "world": "MSCI World (URTH)",
+    "historyFailed": "The price history could not be loaded.",
+    "period1M": "1 month",
+    "period6M": "6 months",
+    "periodYTD": "This year",
+    "period1Y": "1 year",
+    "returnYear": "Return {{year}}",
+    "returnNote": "without deposits and dividends",
+    "realizedNote": "from all sales",
+    "volatility": "Volatility per year",
+    "volatilityNote": "with today's weights, last 12 months",
+    "duplicates": "Possibly booked twice",
+    "uncovered": "Sold more than bought",
+    "noPrice": "No current price",
+    "noRate": "No exchange rate",
+    "concentrated": "{{symbol}} makes up {{weight}}% of your portfolio",
+    "concentratedText": "Shown from {{limit}}% in a single share.",
+    "offTarget_one": "One position is off target",
+    "offTarget_other": "{{count}} positions are off target",
+    "over": "{{symbol}} {{points}} points over",
+    "under": "{{symbol}} {{points}} points under",
+    "nextDividend": "Next dividend: {{symbol}}",
+    "nextDividendText": "Ex-date expected {{date}}, about {{amount}}",
+    "nextDividendDate": "Ex-date expected {{date}}",
+    "emptyTitle": "No transactions yet",
+    "emptyText": "Enter your first purchase or import your transactions. Value, return and hints will show up here.",
+    "noPlans": "No savings plans yet",
+    "noPlansText": "You create a savings plan when adding a transaction."
   }
 }

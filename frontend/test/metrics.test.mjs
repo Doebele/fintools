@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildLedger, sumBySymbol, valueLot, computeSeries, computeInstrumentSeries, periodStart, periodDates,
   withLiveQuotes, periodSummary, portfolioVolatility, driftPercent, checkData, priceToUSD,
+  rebaseSeries, findAttention,
 } from "../src/metrics.js";
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
@@ -160,4 +161,23 @@ test("data checks name the affected symbols", () => {
     tx("BUY", "TSMN.MX", 1, 100, "2026-01-02")],
     { "TSMN.MX": { price: 7105, currency: "MXN" } }, { USD: 1 });
   assert.deepEqual(r, { duplicates: ["AMZN"], uncovered: ["AMZN"], noPrice: ["SAP"], noRate: ["TSMN.MX"] });
+});
+
+test("a benchmark starts at 0 on the first day of the portfolio line", () => {
+  const r = rebaseSeries([["2026-01-01", 50], ["2026-01-05", 100], ["2026-01-07", 110]], ["2026-01-05", "2026-01-06", "2026-01-07"]);
+  assert.deepEqual(r.map(p => Math.round(p.ret)), [0, 0, 10]);
+  assert.deepEqual(rebaseSeries([["2026-01-06", 100]], ["2026-01-05", "2026-01-06"]), []);
+});
+
+test("attention: single shares over the limit, distance to targets, next dividend", () => {
+  const nodes = [{ symbol: "ETF", weight: 60, qty: 1 }, { symbol: "NVDA", weight: 30, qty: 2 }, { symbol: "SAP", weight: 10, qty: 10 }];
+  const args = { nodes, rates: { USD: 1, EUR: 0.5 }, now: Date.parse("2026-12-25T10:00:00Z"),
+    quotes: { ETF: { instrumentType: "ETF" }, NVDA: { instrumentType: "EQUITY", currency: "USD" }, SAP: { currency: "EUR" } },
+    dividends: { NVDA: { nextExDate: "2027-06-01", lastAmt: 1 }, SAP: { nextExDate: "2027-01-10", lastAmt: 2 }, ETF: { nextExDate: "2026-12-01", lastAmt: 1 } } };
+  const r = findAttention(args);
+  assert.deepEqual(r.concentrated, [{ symbol: "NVDA", weight: 30 }]);
+  assert.deepEqual(r.offTarget, []);                                    // no targets set, nothing to miss
+  assert.deepEqual(r.nextDividend, { symbol: "SAP", date: "2027-01-10", amountUSD: 40 });
+  const t = findAttention({ ...args, targets: { ETF: { tickerPct: 62 }, NVDA: { tickerPct: 20 }, MSFT: { tickerPct: 18 } } });
+  assert.deepEqual(t.offTarget, [{ symbol: "MSFT", diff: -18 }, { symbol: "NVDA", diff: 10 }, { symbol: "SAP", diff: 10 }]);
 });
