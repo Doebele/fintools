@@ -4,6 +4,7 @@ import {
   buildLedger, sumBySymbol, valueLot, computeSeries, computeInstrumentSeries, periodStart, periodDates,
   withLiveQuotes, periodSummary, portfolioVolatility, driftPercent, checkData, priceToUSD,
   rebaseSeries, findAttention,
+  moneyFlows, monthlyStats, heldOn, drawdown, riskShares, dividendMonths,
 } from "../src/metrics.js";
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
@@ -180,4 +181,57 @@ test("attention: single shares over the limit, distance to targets, next dividen
   assert.deepEqual(r.nextDividend, { symbol: "SAP", date: "2027-01-10", amountUSD: 40 });
   const t = findAttention({ ...args, targets: { ETF: { tickerPct: 62 }, NVDA: { tickerPct: 20 }, MSFT: { tickerPct: 18 } } });
   assert.deepEqual(t.offTarget, [{ symbol: "MSFT", diff: -18 }, { symbol: "NVDA", diff: 10 }, { symbol: "SAP", diff: 10 }]);
+});
+
+test("own money and price result add up: buys, sells, both on one day", () => {
+  const dates = ["2026-01-01", "2026-01-02", "2026-01-05", "2026-02-02"];
+  const history = { A: [["2026-01-01", 100], ["2026-01-02", 110], ["2026-01-05", 100], ["2026-02-02", 90]], B: dates.map(d => [d, 50]) };
+  const txs = [tx("BUY", "A", 10, 100, "2025-12-01"), tx("BUY", "A", 10, 110, "2026-01-02"),
+               tx("SELL", "A", 5, 100, "2026-01-05"), tx("BUY", "B", 10, 50, "2026-01-05")];
+  const { points } = run(txs, history, dates);
+  const f = moneyFlows(points, true);
+  near(f.start, 1000); near(f.buys, 1100); near(f.sells, 0); near(f.gain, 100 - 200 - 150); near(f.end, 1850);
+  near(f.start + f.buys - f.sells + f.gain, f.end);
+  assert.deepEqual(f.events.map(e => e.date), ["2026-01-02"]);                 // sold for 500, bought for 500
+  const m = monthlyStats(points, true);
+  assert.deepEqual(m.map(x => x.month), ["2026-01", "2026-02"]);
+  near(m[0].flow, 1100); near(m[0].gain, -100); near(m[1].gain, -150); near(m[1].flow, 0);
+  near((1 + m[0].ret / 100) * (1 + m[1].ret / 100), 1 + points.at(-1).ret / 100);
+  assert.equal(heldOn(txs, "2025-11-30"), false); assert.equal(heldOn(txs, "2026-01-01"), true);
+});
+
+test("months come in calendar order, also when nothing was bought in the first one", () => {
+  const { points } = run([tx("BUY", "A", 10, 100, "2025-12-01"), tx("BUY", "A", 1, 100, "2026-02-02")],
+    { A: [["2025-12-31", 100], ["2026-01-05", 100], ["2026-02-02", 100]] }, ["2025-12-31", "2026-01-05", "2026-02-02"]);
+  assert.deepEqual(monthlyStats(points, true).map(m => m.month), ["2026-01", "2026-02"]);
+});
+
+test("a portfolio that starts within the period begins at 0, its first day is a purchase", () => {
+  const { points } = run([tx("BUY", "A", 10, 100, "2026-01-02")], { A: [["2026-01-01", 90], ["2026-01-02", 100], ["2026-01-05", 120]] },
+    ["2026-01-01", "2026-01-02", "2026-01-05"]);
+  const f = moneyFlows(points, false);
+  near(f.start, 0); near(f.buys, 1000); near(f.gain, 200); near(f.end, 1200);
+});
+
+test("drawdown measures from the highest level so far", () => {
+  assert.deepEqual(drawdown([0, 25, 0, 50].map((ret, i) => ({ date: String(i), ret }))).map(p => Math.round(p.dd)), [0, 0, -20, 0]);
+});
+
+test("risk shares sum to 100 and follow the larger swings", () => {
+  const days = Array.from({ length: 61 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
+  const path = step => { let p = 100; return days.map((d, i) => { if (i) p *= i % 2 ? 1 + step : 1 - step; return [d, p]; }); };
+  const r = riskShares({ A: 50, B: 50 }, { A: path(0.03), B: path(0.01) });
+  near(r.A, 75, 0.01); near(r.B, 25, 0.01);
+  assert.equal(riskShares({ A: 1 }, { A: path(0.01).slice(0, 5) }), null);
+});
+
+test("dividends: quantity before the ex-date, the rest of the year is an estimate", () => {
+  const args = { txs: [tx("BUY", "A", 10, 1, "2025-01-01"), tx("BUY", "A", 10, 1, "2026-03-10")], rates: { USD: 1, EUR: 0.5 }, currencyOf: () => "EUR",
+    events: { A: [{ date: "2025-09-10", amount: 1 }, { date: "2026-03-10", amount: 1 }] }, now: Date.parse("2026-06-15T00:00:00Z") };
+  const y = dividendMonths(args);
+  assert.equal(y.length, 12); assert.equal(y[0].month, "2026-01");
+  near(y[2].paid, 20); near(y[2].expected, 0); near(y[8].paid, 0); near(y[8].expected, 40);   // bought on the ex-date: no dividend yet
+  const n = dividendMonths({ ...args, window: "next" });
+  assert.equal(n[0].month, "2026-06"); assert.equal(n[11].month, "2027-05");
+  near(n[3].expected, 40); near(n[9].expected, 40);
 });

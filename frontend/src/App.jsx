@@ -108,6 +108,14 @@ function useGlobalStyles() {
         --red-tint:   rgba(248,113,113,0.16);
         --dot:       #262420;
         --hover:     #2a2823;
+        /* Overview charts: own money, categories (checked for colour blindness in this order), "the rest" */
+        --money:     #6b9bfa;
+        --cat-1:     #338ced;
+        --cat-2:     #e76624;
+        --cat-3:     #00a888;
+        --cat-4:     #d28e05;
+        --cat-5:     #e24d8b;
+        --cat-rest:  #6b675c;
         --brand:     #ff5b2e;
         --overlay:   rgba(0,0,0,0.65);
         --font-sans:  'Fira Sans', sans-serif;
@@ -148,6 +156,14 @@ function useGlobalStyles() {
         --red-tint:   rgba(220,38,38,0.09);
         --dot:       #e8e5db;
         --hover:     #efede6;
+        /* Overview charts: own money, categories (checked for colour blindness in this order), "the rest" */
+        --money:     #2563eb;
+        --cat-1:     #257de0;
+        --cat-2:     #f47230;
+        --cat-3:     #00b894;
+        --cat-4:     #f2a600;
+        --cat-5:     #ee7fac;
+        --cat-rest:  #b9b5a8;
         --brand:     #ff5b2e;
         --overlay:   rgba(11,11,12,0.35);
         --font-sans:  'Fira Sans', sans-serif;
@@ -288,32 +304,61 @@ function useGlobalStyles() {
       .top-bar .rail-density-btn { padding: 5px 12px; }
       .top-bar .updated { display: flex; align-items: center; gap: 4px; font-size: 9px; color: var(--fg-3); }
       /* ── Overview (start page) ── */
-      .overview { height: 100%; overflow-y: auto; background: var(--surface); display: grid;
-        grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: minmax(400px, 1fr) auto; }
-      .overview-main { padding: 20px 22px; display: flex; flex-direction: column; min-width: 0; }
-      .overview-side { border-left: 1px solid var(--border); min-width: 0; }
-      .overview-item { width: 100%; display: flex; gap: 10px; padding: 12px 20px; text-align: left; cursor: pointer;
+      .overview { height: 100%; display: flex; flex-direction: column; background: var(--bg); }
+      .ov-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; flex-shrink: 0;
+        background: var(--surface); border-bottom: 1px solid var(--border); position: relative; z-index: 40; }
+      .ov-anchor { position: relative; }
+      .ov-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 50; padding: 6px 0; max-height: min(70vh, 620px); overflow-y: auto; }
+      .ov-menu .menu-row.icon { width: auto; padding: 6px 10px; }
+      .ov-menu input[type=checkbox], .ov-settings input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
+      .ov-scroll { flex: 1; min-height: 0; overflow: auto; }
+      .ov-tile { height: 100%; display: flex; flex-direction: column; background: var(--surface); overflow: hidden; }
+      .ov-head { display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 14px; flex-shrink: 0; user-select: none; }
+      .ov-head h3 { margin: 0; font-size: 13px; font-weight: 500; color: var(--fg-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ov-head .sub { margin-left: 8px; font-size: 11px; color: var(--fg-3); white-space: nowrap; }
+      .ov-head button { width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0; padding: 0;
+        background: none; border: none; color: var(--fg-3); cursor: pointer; }
+      .ov-head button:hover, .ov-head button[aria-expanded=true] { color: var(--fg-1); background: var(--surface-2); }
+      .ov-head h3 ~ button:nth-last-of-type(2) { margin-left: auto; }
+      .ov-body { container-type: inline-size; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+      .ov-body > * { flex: 1; min-height: 0; }
+      .ov-plot { margin: 4px 14px 14px; overflow: hidden auto; scrollbar-width: thin; }
+      .ov-plot text { font: 12px var(--font-sans); fill: var(--fg-2); }
+      .ov-plot .n { font-family: var(--font-mono); font-size: 11.5px; }
+      .ov-plot .i { fill: var(--fg-1); }
+      .ov-plot .halo { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+      .ov-hint { display: grid; place-content: center; justify-items: center; gap: 10px; padding: 12px; text-align: center; font-size: 12px; line-height: 1.5; color: var(--fg-2); }
+      .ov-list { overflow-y: auto; padding-bottom: 8px; }
+      .ov-row { width: 100%; display: flex; align-items: baseline; gap: 10px; padding: 8px 14px; text-align: left; font: 12.5px/1.4 var(--font-sans);
+        color: var(--fg-1); background: transparent; border: none; border-top: 1px solid var(--border-2); text-decoration: none; cursor: pointer; }
+      .ov-row:first-child, .overview-item:first-child { border-top: none; }
+      .ov-row:hover { background: var(--surface-2); }
+      .ov-row .end { margin-left: auto; flex-shrink: 0; max-width: 45%; font-size: 11.5px; color: var(--fg-2); text-align: right; }
+      @container (max-width: 520px) {
+        .ov-row.news { flex-wrap: wrap; row-gap: 2px; }
+        .ov-row.news > :nth-child(2) { order: 1; flex-basis: 100%; }
+      }
+      .overview-item { width: 100%; display: flex; gap: 10px; padding: 9px 14px; text-align: left; cursor: pointer;
         background: transparent; border: none; border-top: 1px solid var(--border-2); font-family: inherit; }
       .overview-item:hover { background: var(--surface-2); }
-      .overview-kpis { grid-column: 1 / -1; border-top: 1px solid var(--border);
-        display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-      .overview-kpis > div { padding: 16px 22px; border-right: 1px solid var(--border); min-width: 0; }
-      .overview-kpis > div:last-child { border-right: none; }
-      @media (max-width: 900px) {
-        .overview { display: block; }
-        .overview-side { border-left: none; border-top: 1px solid var(--border); padding-bottom: 8px; }
-        .overview-main { min-height: 420px; }
-        .overview-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .overview-kpis > div { border-bottom: 1px solid var(--border-2); }
-        .overview-kpis > div:nth-child(2n) { border-right: none; }
-      }
+      .ov-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; padding: 4px 14px 12px; overflow: auto; }
+      .ov-settings { position: absolute; top: 36px; width: 256px; max-width: calc(100% + 120px); padding: 12px; cursor: default; display: grid; gap: 10px; }
+      .ov-settings p { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--fg-2); }
+      .ov-settings label { display: grid; gap: 4px; font-size: 12px; color: var(--fg-1); }
+      .ov-settings label.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+      .ov-tip { position: fixed; display: none; z-index: 99999; pointer-events: none; max-width: 280px; padding: 7px 10px; white-space: pre-line;
+        background: var(--fg-1); color: var(--surface); font: 12px/1.45 var(--font-sans); border-radius: 2px; }
+      .ov-grid .react-grid-item > .react-resizable-handle.react-resizable-handle-e, .ov-grid .react-grid-item > .react-resizable-handle.react-resizable-handle-s { background: none; transform: none; margin: 0; padding: 0; }
+      .ov-grid .react-grid-item > .react-resizable-handle.react-resizable-handle-e { top: 34px; right: 0; bottom: 20px; left: auto; width: 7px; height: auto; cursor: ew-resize; }
+      .ov-grid .react-grid-item > .react-resizable-handle.react-resizable-handle-s { left: 0; right: 20px; bottom: 0; top: auto; width: auto; height: 7px; cursor: ns-resize; }
+      .ov-grid .react-grid-item > .react-resizable-handle.react-resizable-handle-e::after, .ov-grid .react-grid-item > .react-resizable-handle.react-resizable-handle-s::after { display: none; }
       @media (max-width: 640px) {
         .top-bar { padding: 0 6px; }
         .top-bar .app-nav-tab { padding: 9px 8px; min-height: 44px; }
         .top-bar .app-nav-tab svg, .top-bar .updated { display: none; }
         .top-bar .views { order: 3; width: 100%; overflow-x: auto; padding: 0 6px 8px; }
-        .overview-main { padding: 16px 14px; }
-        .overview-kpis > div { padding: 14px; }
+        .ov-bar { padding: 8px 10px; }
+        .ov-head button { width: 40px; height: 40px; }
       }
       /* ── Command palette (⌘K) ── */
       .dialog-backdrop.palette-backdrop { align-items: flex-start; padding-top: 12vh; }

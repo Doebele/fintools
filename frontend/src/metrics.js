@@ -365,17 +365,18 @@ export function rebaseSeries(series, dates) {
 export const CONCENTRATION_LIMIT = 20;   // % of the portfolio in a single share
 export const TARGET_TOLERANCE    = 5;    // percentage points away from the target weight
 export const DIVIDEND_DAYS       = 45;   // how far the overview looks ahead
-const FUND_TYPES = ["ETF", "MUTUALFUND"];
+export const FUND_TYPES = ["ETF", "MUTUALFUND"];
 
 /**
  * What the overview asks the user to look at. `nodes` are positions merged per symbol with
  * `weight` in %; `targets` = { symbol: { tickerPct } } from rebalancing.
  * Funds are left out of the concentration check, they are spread by themselves.
  */
-export function findAttention({ nodes, targets, dividends, quotes, rates, now = Date.now() }) {
+export function findAttention({ nodes, targets, dividends, quotes, rates, now = Date.now(),
+                                limit = CONCENTRATION_LIMIT, tolerance = TARGET_TOLERANCE }) {
   const byWeight = [...nodes].sort((a, b) => b.weight - a.weight);
   const concentrated = byWeight
-    .filter(n => n.weight > CONCENTRATION_LIMIT && !FUND_TYPES.includes(quotes[n.symbol]?.instrumentType))
+    .filter(n => n.weight > limit && !FUND_TYPES.includes(quotes[n.symbol]?.instrumentType))
     .map(n => ({ symbol: n.symbol, weight: n.weight }));
 
   const wanted = Object.entries(targets ?? {}).filter(([, t]) => t?.tickerPct > 0);
@@ -383,7 +384,7 @@ export function findAttention({ nodes, targets, dividends, quotes, rates, now = 
   const offTarget = !wanted.length ? [] :
     [...new Set([...nodes.map(n => n.symbol), ...wanted.map(([s]) => s)])]
       .map(symbol => ({ symbol, diff: (weight[symbol] ?? 0) - (targets[symbol]?.tickerPct || 0) }))
-      .filter(d => Math.abs(d.diff) >= TARGET_TOLERANCE)
+      .filter(d => Math.abs(d.diff) >= tolerance)
       .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
 
   const today = isoDay(now), until = isoDay(now + DIVIDEND_DAYS * DAY_MS);
@@ -394,4 +395,127 @@ export function findAttention({ nodes, targets, dividends, quotes, rates, now = 
     .sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
 
   return { concentrated, offTarget, nextDividend };
+}
+
+// ── Own money, months, drawdown (overview widgets) ───────────────────────────
+
+/** Whether anything was held at the close of `date` */
+export const heldOn = (txs, date) => !!date && buildLedger(txs.filter(tx => tx.date <= date)).lots.some(l => l.qty > 0);
+
+/**
+ * Splits the change in value into own money and price result. `points` come from computeSeries.
+ * The app knows trades only, no bank transfers: a buy is money in, a sell is money out,
+ * and both on the same day cancel out.
+ *
+ * own[i] = value − gain, i.e. the starting value plus everything put in minus taken out.
+ * start + buys − sells + gain = end, always.
+ *
+ * @param held true when the portfolio already existed at the start; otherwise its first
+ *             day counts as a purchase and the start is 0
+ */
+export function moneyFlows(points, held) {
+  if (!points?.length) return null;
+  const own = points.map(p => p.value - p.gain);
+  const start = held ? own[0] : 0;
+  const events = [];
+  let buys = 0, sells = 0, prev = start;
+  own.forEach((v, i) => {
+    const amount = v - prev;
+    prev = v;
+    if (Math.abs(amount) < 0.01) return;
+    events.push({ i, date: points[i].date, amount });
+    if (amount > 0) buys += amount; else sells -= amount;
+  });
+  const last = points[points.length - 1];
+  return { start, own, events, buys, sells, gain: last.gain, end: last.value };
+}
+
+/** Money in and out, price result and return per calendar month. The first point is the reference, not a month of its own. */
+export function monthlyStats(points, held) {
+  const flows = moneyFlows(points, held);
+  if (!flows) return [];
+  const months = new Map();
+  const at = date => {
+    const month = date.slice(0, 7);
+    if (!months.has(month)) months.set(month, { month, flow: 0, gain: 0, growth: 1, value: 0 });
+    return months.get(month);
+  };
+  for (const e of flows.events) at(e.date).flow += e.amount;
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i], q = points[i - 1], m = at(p.date);
+    m.gain   += p.gain - q.gain;
+    m.growth *= (100 + p.ret) / (100 + q.ret);
+    m.value   = p.value;
+  }
+  return [...months.values()].sort((a, b) => a.month.localeCompare(b.month)).map(({ growth, ...m }) => ({ ...m, ret: (growth - 1) * 100 }));
+}
+
+/** Distance to the highest level so far in % (0 or negative), from the time-weighted return: buys do not hide a loss */
+export function drawdown(points) {
+  let peak = -Infinity;
+  return points.map(({ date, ret }) => {
+    peak = Math.max(peak, 100 + ret);
+    return { date, dd: ((100 + ret) / peak - 1) * 100 };
+  });
+}
+
+/**
+ * Share of each position in the portfolio's fluctuation in % (sums to 100): weight × covariance
+ * with the whole portfolio. Negative = the position dampens. null with too little history.
+ */
+export function riskShares(weights, history, days = 252) {
+  const held = Object.entries(weights).filter(([s, w]) => w > 0 && history?.[s]?.length > 1);
+  if (!held.length) return null;
+  const maps  = held.map(([, w], k) => ({ w, prices: new Map(history[held[k][0]]), last: null }));
+  const dates = [...new Set(held.flatMap(([s]) => history[s].map(([d]) => d)))].sort().slice(-(days + 1));
+  const rows = [];
+  for (const d of dates) {
+    let any = false;
+    const row = maps.map(m => {
+      const p = m.prices.get(d);
+      const r = m.last > 0 && p > 0 ? p / m.last - 1 : 0;
+      if (m.last > 0) any = true;
+      if (p > 0) m.last = p;
+      return m.w * r;
+    });
+    if (any) rows.push(row);
+  }
+  if (rows.length < 20) return null;
+  const total = rows.map(r => r.reduce((a, v) => a + v, 0));
+  const mean  = a => a.reduce((s, v) => s + v, 0) / a.length;
+  const tm = mean(total), variance = mean(total.map(v => (v - tm) ** 2));
+  if (!(variance > 0)) return null;
+  return Object.fromEntries(held.map(([s], k) => {
+    const own = rows.map(r => r[k]), om = mean(own);
+    return [s, mean(own.map((v, i) => (v - om) * (total[i] - tm))) / variance * 100];
+  }));
+}
+
+/**
+ * Dividends per month over 12 months in USD: `paid` by ex-date with the quantity held the day
+ * before, `expected` repeats the payments of the last 12 months with today's quantity.
+ *
+ * @param events { [symbol]: [{ date, amount }] } per share, in the instrument's currency
+ * @param window "year" = this calendar year, "next" = the 12 months from now on
+ */
+export function dividendMonths({ txs, events, currencyOf, rates, window = "year", now = Date.now() }) {
+  const today = isoDay(now), y = +today.slice(0, 4), m0 = window === "next" ? +today.slice(5, 7) - 1 : 0;
+  const months = Array.from({ length: 12 }, (_, i) => ({ month: new Date(Date.UTC(y, m0 + i, 1)).toISOString().slice(0, 7), paid: 0, expected: 0 }));
+  const byMonth = new Map(months.map(m => [m.month, m]));
+  const yearAgo = isoDay(now - 365 * DAY_MS);
+  for (const [sym, list] of Object.entries(events ?? {})) {
+    const own = txs.filter(tx => tx.symbol === sym);
+    const qtyBefore = date => buildLedger(own.filter(tx => tx.date < date)).lots.reduce((s, l) => s + l.qty, 0);
+    const qtyNow = buildLedger(own).lots.reduce((s, l) => s + l.qty, 0);
+    for (const { date, amount } of list ?? []) {
+      const usd = priceToUSD(amount, currencyOf(sym), rates);
+      if (!(usd > 0)) continue;
+      if (date <= today && byMonth.has(date.slice(0, 7))) byMonth.get(date.slice(0, 7)).paid += usd * qtyBefore(date);
+      if (date > yearAgo && date <= today) {
+        const next = `${+date.slice(0, 4) + 1}${date.slice(4)}`;
+        if (next > today && byMonth.has(next.slice(0, 7))) byMonth.get(next.slice(0, 7)).expected += usd * qtyNow;
+      }
+    }
+  }
+  return months;
 }
