@@ -38,6 +38,7 @@ restore:
 	@LATEST=$$(ls -1t backups/*.db.gz 2>/dev/null | head -1); \
 	 if [ -z "$$LATEST" ]; then echo "No backups found"; exit 1; fi; \
 	 docker-compose down; \
+	 rm -f data/portfolio.db-wal data/portfolio.db-shm; \
 	 gunzip -c $$LATEST > data/portfolio.db; \
 	 echo "✓ Restored: $$LATEST"; \
 	 docker-compose up -d
