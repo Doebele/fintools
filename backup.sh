@@ -15,7 +15,22 @@ if [ ! -f "$DB_FILE" ]; then
 fi
 
 echo "📦 Creating backup…"
-cp "$DB_FILE" "$BACKUP_FILE"
+# The newest changes live in portfolio.db-wal, so a plain copy of the main file
+# can miss them. SQLite's online backup includes them.
+CONTAINER="portfolio-backend-v3"
+DATA_DIR=$(dirname "$DB_FILE")
+if [ -z "${DATABASE_PATH:-}" ] && [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null)" = "true" ]; then
+  docker exec "$CONTAINER" node -e \
+    "require('better-sqlite3')('/app/data/portfolio.db').backup('/app/data/.backup.db').then(()=>process.exit(0),e=>{console.error(e.message);process.exit(1)})"
+  mv "$DATA_DIR/.backup.db" "$BACKUP_FILE"
+elif command -v sqlite3 >/dev/null 2>&1; then
+  sqlite3 "$DB_FILE" ".backup '$BACKUP_FILE'"
+elif [ -s "$DB_FILE-wal" ]; then
+  echo "❌ Unsaved changes in $DB_FILE-wal: start the containers (make start) or install sqlite3, then retry."
+  exit 1
+else
+  cp "$DB_FILE" "$BACKUP_FILE"
+fi
 gzip "$BACKUP_FILE"
 echo "✓ Backup: $BACKUP_FILE.gz"
 
