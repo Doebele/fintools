@@ -3698,22 +3698,83 @@ app.get('/api/instrument/:symbol', async (req, res) => {
   }
 });
 
-// GET/PUT /api/users/:id/detail-views — saved layouts of the instrument detail page
-// (one set for all instruments). Shape: { views: { name: layout[] }, active, current }
-app.get('/api/users/:id/detail-views', requireSelf, (req, res) => {
-  const row = db.prepare('SELECT value FROM user_kv WHERE user_id=? AND key=?').get(req.params.id, 'detail_views');
-  res.json(row ? JSON.parse(row.value) : {});
+// POST /api/instruments/summary — what the overview needs to know about all positions at once
+// Body: { symbols: [...] }
+// Returns: { results: { SYM: { name, quoteType, currency, sector, country, target, earningsDate,
+//   exDividendDate, dividends, news, sectors, holdings } | null }, pending: [SYM, …] }
+// `sectors` and `holdings` (weights in %) are filled for funds only. Uses the caches of the detail
+// page. After SUMMARY_WAIT_MS it answers with what is there; the rest keeps loading into the
+// cache, is listed in `pending`, and the client asks again.
+const FUND_TTL_MIN    = 24 * 60;
+const SUMMARY_WAIT_MS = 15000;     // nginx cuts /api/ off after 30 s
+const SUMMARY_WORKERS = 5;         // a burst of 40 symbols makes Yahoo answer with 429
+
+async function fetchFundContents(symbol) {
+  const d = await yahooFinance.quoteSummary(symbol, { modules: ['topHoldings'] }, { validateResult: false });
+  const pct = v => { const n = num(v?.raw ?? v); return n == null ? null : Math.round(n * 10000) / 100; };
+  const top = d.topHoldings ?? {};
+  return {
+    sectors:  (top.sectorWeightings ?? []).flatMap(o => Object.entries(o)).map(([sector, v]) => ({ sector, weight: pct(v) })).filter(x => x.weight > 0),
+    holdings: (top.holdings ?? []).map(h => ({ symbol: h.symbol, name: h.holdingName ?? null, weight: pct(h.holdingPercent) }))
+      .filter(h => h.symbol && h.weight > 0),
+  };
+}
+
+async function instrumentSummary(symbol) {
+  const [info, news] = await Promise.all([
+    cachedJson(`inst_${symbol}`, INSTRUMENT_TTL_MIN, () => fetchInstrumentProfile(symbol)),
+    cachedJson(`news_${symbol}`, NEWS_TTL_MIN, () => fetchInstrumentNews(symbol)).catch(() => []),
+  ]);
+  const fund = ['ETF', 'MUTUALFUND'].includes(info.quoteType)
+    ? await cachedJson(`fund_${symbol}`, FUND_TTL_MIN, () => fetchFundContents(symbol)).catch(() => null) : null;
+  return {
+    name: info.name, quoteType: info.quoteType, currency: info.currency,
+    sector: info.profile?.sector ?? null, country: info.profile?.country ?? null,
+    target: info.analysts?.targetMean ?? null, targetCount: info.analysts?.count ?? null,
+    earningsDate: info.calendar?.earningsDate ?? null, exDividendDate: info.calendar?.exDividendDate ?? null,
+    dividends: info.dividends ?? [], news: news.slice(0, 5),
+    sectors: fund?.sectors ?? [], holdings: fund?.holdings ?? [],
+  };
+}
+
+app.post('/api/instruments/summary', async (req, res) => {
+  const { symbols } = req.body ?? {};
+  if (!Array.isArray(symbols) || !symbols.length) return err(res, 400, 'symbols required');
+  const wanted = [...new Set(symbols.map(s => String(s).toUpperCase()))].filter(s => /^[A-Z0-9.^=\-]{1,20}$/.test(s)).slice(0, 60);
+  const results = {}, queue = [...wanted];
+  const work = async () => {
+    for (let s; (s = queue.shift());) {
+      results[s] = await instrumentSummary(s).catch(e => { log.debug('summary:', s, e.message); return null; });
+    }
+  };
+  let timer;
+  await Promise.race([
+    Promise.all(Array.from({ length: SUMMARY_WORKERS }, work)),
+    new Promise(done => { timer = setTimeout(done, SUMMARY_WAIT_MS); }),
+  ]);
+  clearTimeout(timer);
+  res.json({ results: { ...results }, pending: wanted.filter(s => !(s in results)) });
 });
 
-app.put('/api/users/:id/detail-views', requireSelf, (req, res) => {
-  const body = JSON.stringify(req.body ?? {});
-  if (body.length > 50000) return err(res, 413, 'too large');
-  db.prepare(`
-    INSERT INTO user_kv (user_id, key, value, updated_at) VALUES (?, 'detail_views', ?, CURRENT_TIMESTAMP)
-    ON CONFLICT(user_id, key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
-  `).run(req.params.id, body);
-  res.json({ ok: true });
-});
+// GET/PUT /api/users/:id/detail-views   — saved layouts of the instrument detail page (one set for
+//   all instruments). Shape: { views: { name: layout[] }, active, current }
+// GET/PUT /api/users/:id/overview-views — saved arrangements of the start page, shape see useOverviewViews()
+for (const [route, key] of [['detail-views', 'detail_views'], ['overview-views', 'overview_views']]) {
+  app.get(`/api/users/:id/${route}`, requireSelf, (req, res) => {
+    const row = db.prepare('SELECT value FROM user_kv WHERE user_id=? AND key=?').get(req.params.id, key);
+    res.json(row ? JSON.parse(row.value) : {});
+  });
+
+  app.put(`/api/users/:id/${route}`, requireSelf, (req, res) => {
+    const body = JSON.stringify(req.body ?? {});
+    if (body.length > 50000) return err(res, 413, 'too large');
+    db.prepare(`
+      INSERT INTO user_kv (user_id, key, value, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(user_id, key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
+    `).run(req.params.id, key, body);
+    res.json({ ok: true });
+  });
+}
 
 // GET/PUT /api/users/:id/rebalance-targets  — store per-user rebalance targets
 app.get('/api/users/:id/rebalance-targets', requireSelf, (req, res) => {

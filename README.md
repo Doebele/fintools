@@ -22,6 +22,9 @@ Top holdings of any ETF as treemap, bar chart, holdings table and dividend calen
 
 ![ETF Screener](docs/screenshots/06_etf_screener.png)
 
+### Overview — Widgets
+The start page is a grid of 29 widgets: buys and sells against prices (steps, waterfall, money flow, month by month), heatmap, sectors, world map, currencies, hidden overlaps between shares and funds, risk, dividends, dates, news and more. Show or hide each one, drag it, resize it, open its settings. Save several arrangements as views.
+
 ### Portfolio Overview — TreeMap
 Positions sized by market value, coloured by today's gain/loss or absolute market move. Switch between Consolidated (all portfolios merged) and Aggregated (side-by-side) view.
 
